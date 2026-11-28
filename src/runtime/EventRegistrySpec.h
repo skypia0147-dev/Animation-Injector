@@ -102,6 +102,9 @@ struct EventFunctionSpec {
     // kGripHold / kGripRelease: which hands and views (the registry's, what it acts with).
     GripHand gripHand = GripHand::kRight;
     GripView gripView = GripView::kThird;
+    // A registered function that holds numbers itself (1.1.0): they are its defaults, run for a sender whose action
+    // gives no <EventValues> for it (cost and timeOn run then too). An action's values replace them all.
+    bool registryValues = false;
     bool operator==(const EventFunctionSpec&) const = default;
 };
 
@@ -142,6 +145,7 @@ inline EventFunctionSpec WithValues(const EventFunctionSpec& registry, const Eve
     out.strike.perks = registry.strike.perks;
     out.strike.impact = registry.strike.impact;
     out.strike.hitEvent = registry.strike.hitEvent;
+    out.registryValues = false;
     return out;
 }
 

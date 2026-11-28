@@ -282,9 +282,13 @@ int main() {
             "a sound takes a file or a registered sound, not both");
         Check(Rejected("<EventRegistry><Event name='X'><Do op='sound' file='C:\\a.wav'/></Event></EventRegistry>"),
             "a sound's file is under Data");
-        Check(Rejected(
-                  "<EventRegistry><Event name='X'><Do op='sound' file='a.wav' volume='0.5'/></Event></EventRegistry>"),
-            "a sound's volume is the action's");
+        {
+            // 1.1.0: a registered volume is the default for a sender whose action gives none.
+            const auto r = Parse(
+                "<EventRegistry><Event name='X'><Do op='sound' file='a.wav' volume='0.5'/></Event></EventRegistry>");
+            Check(r.ok && r.events[0].functions[0].registryValues && r.events[0].functions[0].volume == 0.5f,
+                "a registered sound's volume is its default");
+        }
         Check(Rejected("<EventRegistry><Event name='X'><Do op='modEvent'/></Event></EventRegistry>"),
             "a mod event needs a name");
         // 1.1.0: an animation event handed to the actor as its graph's (MCO's window to the vanilla one).
@@ -339,15 +343,45 @@ int main() {
             "a ragdoll's force is at most 20");
 
         // 0.12.281: the registry holds the events' functions and what they act with; the numbers are the actions'.
+        // 1.1.0: a registered function may hold numbers too, as its defaults for a sender whose action gives none
+        // (a clip another mod's action plays: For Honor in Skyrim - Kyoshin's special move in the MCO add-on's).
         {
-            for (const char* number : {"delay='0.4'", "strength='1.5'", "duration='1'", "stamina='5'", "factor='0.5'",
-                     "damage='80'", "force='3'"}) {
-                const auto r = Parse(std::string("<EventRegistry><Event name='X'><Do op='shake' ") + number +
-                                     "/></Event></EventRegistry>");
-                Check(!r.ok && r.error.find("0.12.281") != std::string::npos &&
-                          r.error.find("EventValues") != std::string::npos,
-                    "a number in the registry is refused, naming EventValues");
+            {
+                const auto r = Parse(
+                    "<EventRegistry><Event name='K'><Do op='strike' pick='area' radius='800' angle='60' ratio='5' "
+                    "reaction='stagger' strength='1' block='ignore'/></Event>"
+                    "<Event name='P'><Do op='cost' stamina='100' measure='percent'/></Event>"
+                    "<Event name='S'><Do op='shake' strength='0.4' delay='0.2'/></Event>"
+                    "<Event name='N'><Do op='shake'/></Event></EventRegistry>");
+                Check(r.ok, r.error.c_str());
+                const auto& k = r.events[0].functions[0];
+                Check(k.registryValues && std::fabs(k.strike.radius - 800) < 1e-6f &&
+                          std::fabs(k.strike.angle - 60) < 1e-6f && std::fabs(k.strike.ratio - 5) < 1e-6f &&
+                          std::fabs(k.strike.stagger - 1) < 1e-6f && k.strike.block == StrikeSpec::Block::kIgnore,
+                    "a registered strike's numbers are its defaults");
+                const auto& c = r.events[1].functions[0];
+                Check(c.registryValues && c.costPercent && std::fabs(c.stamina - 100) < 1e-6f,
+                    "a registered cost with its amount runs without an action's values");
+                Check(
+                    r.events[2].functions[0].registryValues && std::fabs(r.events[2].functions[0].delay - 0.2f) < 1e-6f,
+                    "a registered delay");
+                Check(
+                    !r.events[3].functions[0].registryValues, "a function without numbers has no defaults of its own");
+                // An action's values replace the registry's numbers and keep what it acts with.
+                EventFunctionSpec values;
+                values.op = EventOp::kStrike;
+                values.strike.radius = 300;
+                const auto run = WithValues(k, values);
+                Check(!run.registryValues && std::fabs(run.strike.radius - 300) < 1e-6f &&
+                          std::fabs(run.strike.ratio - 1) < 1e-6f && run.strike.pick == StrikeSpec::Pick::kArea &&
+                          run.strike.block == StrikeSpec::Block::kIgnore,
+                    "an action's values replace the registry's numbers");
             }
+            Check(Rejected("<EventRegistry><Event name='X'><Do op='shake' duration='1'/></Event></EventRegistry>"),
+                "a registered duration is a window's span only");
+            Check(Rejected("<EventRegistry><Event name='X'><Do op='strike' pick='partner' radius='200'/></Event>"
+                           "</EventRegistry>"),
+                "a registered strike's area numbers still belong to pick='area'");
             const auto p = Parse(R"(<Action id='A' clip='a.hkx'><EventValues>
                 <Event name='Fire'><Do op='fireArrow' damage='150'/><Do op='shake' strength='2' delay='0.2'/></Event>
                 <Event name='Throw'><Do op='ragdoll' force='8'/></Event>

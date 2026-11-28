@@ -197,14 +197,15 @@ void Update(float delta) {
         if (q.sent) continue;
         auto context = EventEffects::ContextFor(actor.get(), e.name.c_str());
         context.registered = true;
-        // The numbers come from the action or pair playing on the sender (0.12.281), else the defaults.
+        // The numbers come from the action or pair playing on the sender (0.12.281), else the registry's own
+        // (1.1.0), else the defaults.
         const int action = e.byAction.empty() ? -1 : PlayingAction(actor.get());
         const ActionValues* own = nullptr;
         for (const auto& v : e.byAction)
             if (v.action == action) own = &v;
         for (std::size_t i = 0; i < e.functions.size(); ++i) {
             const auto& f = own ? own->functions[i] : e.functions[i];
-            if (NeedsValues(f.op) && !(own && own->given[i])) {
+            if (NeedsValues(f.op) && !(own && own->given[i]) && !f.registryValues) {
                 if (missingLogged.insert({q.event, action}).second)
                     logger::warn("[EventRegistry] '{}' op {} skipped: the sender's action ({}) gives no values for it",
                         e.name.c_str(), static_cast<int>(f.op), action >= 0 ? Actions::Spec(action).id : "none");

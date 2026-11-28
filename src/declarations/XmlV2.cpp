@@ -253,7 +253,9 @@ const std::pair<std::string_view, EventOp> kMagicActions[] = {
 const std::pair<std::string_view, EventTarget> kTargets[] = {{"both", EventTarget::kBoth},
     {"player", EventTarget::kPlayer}, {"initiator", EventTarget::kInitiator}, {"receiver", EventTarget::kReceiver}};
 // Where a <Do> stands (0.12.281): a registered event's function holds what it acts with (op, a spell, a ragdoll's
-// direction); an action's <EventValues> the numbers it runs with there; a clip-time effect both.
+// direction); an action's <EventValues> the numbers it runs with there; a clip-time effect both. A registered
+// function may also hold numbers (1.1.0): its defaults, for a sender whose action gives none (a clip another mod's
+// action plays, swapped in by OAR).
 enum class DoUse { kRegistry, kValues, kTimed };
 constexpr std::initializer_list<const char*> kNumbers = {"delay", "stamina", "magicka", "health", "strength",
     "duration", "factor", "ease", "damage", "force", "ratio", "amount", "radius", "angle", "up", "down", "edge",
@@ -341,13 +343,6 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
     const auto opName = get(e, "op");
     const bool window = opName == "iframeOn" || opName == "armorOn" || opName == "rotateOn" || opName == "timeOn" ||
                         opName == "attackDataOn";
-    if (use == DoUse::kRegistry)
-        for (const char* n : kNumbers)
-            if (e.attribute(n) && !(window && std::string_view(n) == "duration"))
-                fail(e,
-                    std::string(n) +
-                        ": from 0.12.281, values go in <EventValues> of the action (or pair) that sends this event. The "
-                        "registration holds only op and its target (a spell's plugin and form, a ragdoll's direction)");
     if (use == DoUse::kValues) {
         for (const char* n : {"plugin", "form", "direction", "target", "from", "at"})
             if (e.attribute(n))
@@ -378,7 +373,9 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
                      "value", "restore", "name", "text", "number", "measure", "ease", "view"});
     else if (use == DoUse::kRegistry)
         shape(e, {"op", "action", "plugin", "form", "direction", "pick", "hit", "hand", "block", "reaction", "without",
-                     "file", "bone", "restore", "name", "text", "measure", "duration", "view"});
+                     "file", "bone", "restore", "name", "text", "measure", "duration", "view", "delay", "stamina",
+                     "magicka", "health", "strength", "factor", "ease", "damage", "force", "ratio", "amount", "radius",
+                     "angle", "up", "down", "edge", "volume", "value", "number"});
     const auto op = required(e, "op");
     choice(e, "op",
         {"hide", "show", "magic", "cost", "shake", "stopVelocity", "timeOn", "timeOff", "iframeOn", "iframeOff",
@@ -406,7 +403,8 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
     if (window && use != DoUse::kRegistry && e.attribute("duration"))
         fail(e, "A window's duration (span) is set in the event registry");
     if (use == DoUse::kRegistry && e.attribute("duration") && !window)
-        fail(e, "A registered duration is the span of iframeOn·armorOn·rotateOn·timeOn·attackDataOn");
+        fail(e, "A registered duration is the span of iframeOn·armorOn·rotateOn·timeOn·attackDataOn (a shake's or a "
+                "strike's duration goes in <EventValues>)");
     num(e, "duration", window ? 60 : 30);
     num(e, "factor", 5, 0.05);
     num(e, "ease", 2);
@@ -536,6 +534,9 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
         f.duration = number(e.attribute("duration"), 0.5f, 30);
     f.factor = std::max(0.05f, number(e.attribute("factor"), 1, 5));
     f.ease = number(e.attribute("ease"), 0, 2);
+    if (use == DoUse::kRegistry)
+        for (const char* n : kNumbers)
+            if (e.attribute(n) && !(window && std::string_view(n) == "duration")) f.registryValues = true;
     return f;
 }
 RecoverySpec recoveryDeclaration(Node r) {
