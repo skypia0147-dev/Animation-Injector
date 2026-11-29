@@ -43,6 +43,7 @@
 #include "runtime/HitHistory.h"
 #include "runtime/TdmMovement.h"
 #include "runtime/HeldKeys.h"
+#include "runtime/PrecisionRecoil.h"
 #include "ui/QteMenu.h"
 #include "core/StartupRecord.h"
 #include <atomic>
@@ -364,7 +365,12 @@ Declared BuildDeclarations() {
     for (const auto& spec : d.specs)
         for (const auto& p : spec.flow.predicates)
             if (namesEvents(p)) askedEvents.insert(askedEvents.end(), p.eventNames.begin(), p.eventNames.end());
+    // Precision's recoil and its release, always (runtime/PrecisionRecoil.h): after the checks' names, so their ids
+    // above keep their order.
+    const auto& recoilEvents = PrecisionRecoil::EventNames();
+    askedEvents.insert(askedEvents.end(), recoilEvents.begin(), recoilEvents.end());
     const auto eventIds = EventHistory::SetNames(askedEvents);
+    PrecisionRecoil::SetIds(eventIds[eventIds.size() - 2], eventIds.back());
     std::size_t nextEventId = 0;
     for (auto& spec : d.specs)
         for (auto& p : spec.flow.predicates) {

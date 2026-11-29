@@ -1,10 +1,15 @@
 #include "PCH.h"
 #include "runtime/PairStartCamera.h"
 #include "runtime/PairStartTransfer.h"
+#include "runtime/PairStartControl.h"
 #include <cstdlib>
 #include <iostream>
 #include <limits>
 
+// The camera's release asks it (runtime/PairStartControl.h): the test's switch.
+namespace AnimationInjector::PairStartControl {
+bool TdmDirectional() { return Test::tdmDirectional; }
+}
 namespace {
 unsigned calls = 0;
 bool lastSheathed = false;
@@ -96,19 +101,53 @@ int main() {
     before = calls;
     Test::cameraVfunc(&state, false);
     Check(calls == before, "unrelated release cannot remove startup protection");
+    // Released with an orbit (the end's handoff turned the body, the camera kept still) and the weapon out: the body
+    // turns to the camera over the settle, the view staying where it looks, then the engine's own mode comes back.
     Release(token);
+    {
+        const float view = player.heading + state.freeRotation.x, start = player.heading;
+        const float orbitAtRelease = state.freeRotation.x;
+        unsigned frames = 0;
+        before = calls;
+        while (calls == before && frames < 200) {
+            Test::cameraVfunc(&state, false);
+            ++frames;
+            if (calls == before)
+                Check(std::abs(player.heading + state.freeRotation.x - view) < 1e-4f && state.freeRotationEnabled,
+                    "the settle keeps the view still and the orbit free");
+        }
+        Check(calls == before + 1, "the settle ends in the engine's own mode");
+        Check(frames >= 25 && frames <= 40, "the settle takes the ask and the 0.25 s turn");
+        Check(std::abs(player.heading - start - orbitAtRelease) < 1e-3f, "the body took the whole orbit");
+    }
     ordinary();
+    // A sheathed weapon, or TDM's directional movement, keeps the camera's free orbit: the engine's mode at once.
+    for (bool tdm : {false, true}) {
+        Test::tdmDirectional = tdm;
+        const auto keep = Acquire(&player, &npc);
+        Check(keep != 0, "a new pair acquires after the settle");
+        state.freeRotation.x = 1;
+        Release(keep);
+        const float heading = player.heading;
+        before = calls;
+        Test::cameraVfunc(&state, !tdm);
+        Check(calls == before + 1 && player.heading == heading, "a free orbit is kept: no turn, the engine's mode");
+        Test::tdmDirectional = false;
+        ordinary();
+    }
     const auto second = Acquire(&npc, &player);
     Check(second && second != token, "player victim can acquire a fresh guard");
     Release(token);
     before = calls;
     Test::cameraVfunc(&state, false);
     Check(calls == before, "stale owner cannot release the next pair");
+    state.freeRotation.x = 0;  // no orbit: the lease goes at once
     Release(second);
     ordinary();
     // Exercise the production ownership transfer with the actual camera hook.
     // Carry cleanup and native cleanup can happen in either order.
     for (bool nativeFirst : {false, true}) {
+        state.freeRotation.x = 0;  // ownership only: no orbit at the releases below, so each lease goes at once
         auto carryToken = Acquire(&player, &npc);
         const auto expected = carryToken;
         Check(
@@ -133,6 +172,7 @@ int main() {
         before = calls;
         Test::cameraVfunc(&state, false);
         Check(calls == before, "old native cleanup cannot release a later carry");
+        state.freeRotation.x = 0;
         Release(next);
     }
     before = calls;

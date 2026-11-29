@@ -204,9 +204,14 @@ A feature applies to the actor that sent the event (the one playing the action).
 Numbers written on a registered `<Do>` itself are used when the sending action gives no `<EventValues>` for it (1.1.0). This is how an event from a clip another mod's action plays (one swapped in by OAR, say) gets its numbers. An action's `<EventValues>` replace the registry's numbers entirely. A shake's or a strike's `duration` is not written in the registry.
 
 ```xml
-<Event name="MyMod_Special">
-  <Do op="strike" pick="area" radius="800" angle="60" ratio="5" reaction="stagger" strength="1"/>
-</Event>
+<?xml version="1.0" encoding="utf-8"?>
+<AnimationSet version="6" id="MyMod">
+  <EventRegistry>
+    <Event name="MyMod_Special">
+      <Do op="strike" pick="area" radius="800" angle="60" ratio="5" reaction="stagger" strength="1"/>
+    </Event>
+  </EventRegistry>
+</AnimationSet>
 ```
 
 | `op` | Does | Main values |

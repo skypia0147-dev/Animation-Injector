@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/PairRootRuntime.h"
 #include "core/PairRootHandoff.h"
+#include "core/CameraYaw.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/Carry.h"
 #include "runtime/PairFeatures.h"
@@ -26,6 +27,11 @@ struct Clip {
     int rootBone = -1, rootParent = -1;
     RE::NiPoint3 rootReference{};
     bool rootReferenceValid = false;
+    // The COM and both bones' rest rotations: the handoff also turns the actor, and takes the COM's motion when the
+    // root stays (PairRootHandoff::Source).
+    PairRootHandoff::RestTurn rootTurn{}, comTurn{};
+    RE::NiPoint3 comReference{};
+    bool comReferenceValid = false;
     std::uintptr_t boneArrayIdentity = 0;
     std::array<float, 3> copiedInput{}, copiedBefore{}, copiedAfter{};
     std::uint64_t copiedSequence = 0;
@@ -238,21 +244,39 @@ void ObserveClip(Ticket value, RE::ActorHandle actor, const RE::hkbContext& cont
         slot->rootParent = -1;
         slot->rootReference = {};
         slot->rootReferenceValid = false;
+        slot->rootTurn = slot->comTurn = {};
+        slot->comReference = {};
+        slot->comReferenceValid = false;
         static const RE::BSFixedString rootName("NPC Root [Root]");
+        static const RE::BSFixedString comName("NPC COM [COM ]");
         if (skeleton->bones.size() > 0 && skeleton->bones.size() < 4096)
             for (int i = 0; i < skeleton->bones.size(); ++i) {
                 const char* name = skeleton->bones[i].name.c_str();
-                if (name && std::strcmp(name, rootName.c_str()) == 0) {
+                if (!name) continue;
+                const bool isRoot = std::strcmp(name, rootName.c_str()) == 0;
+                if (!isRoot && std::strcmp(name, comName.c_str()) != 0) continue;
+                if (isRoot) {
                     slot->rootBone = i;
                     if (i < skeleton->parentIndices.size()) slot->rootParent = skeleton->parentIndices[i];
-                    if (i < skeleton->referencePose.size()) {
-                        const auto& v = skeleton->referencePose[i].translation.quad;
-                        slot->rootReference = {v.m128_f32[0], v.m128_f32[1], v.m128_f32[2]};
-                        slot->rootReferenceValid = std::isfinite(v.m128_f32[0]) && std::isfinite(v.m128_f32[1]) &&
-                                                   std::isfinite(v.m128_f32[2]);
-                    }
-                    break;
                 }
+                if (i < skeleton->referencePose.size()) {
+                    const auto& v = skeleton->referencePose[i].translation.quad;
+                    const auto& q = skeleton->referencePose[i].rotation.vec.quad;
+                    const bool valid =
+                        std::isfinite(v.m128_f32[0]) && std::isfinite(v.m128_f32[1]) && std::isfinite(v.m128_f32[2]);
+                    const auto turn =
+                        PairRootHandoff::RestTurnFrom(q.m128_f32[0], q.m128_f32[1], q.m128_f32[2], q.m128_f32[3]);
+                    if (isRoot) {
+                        slot->rootReference = {v.m128_f32[0], v.m128_f32[1], v.m128_f32[2]};
+                        slot->rootReferenceValid = valid;
+                        slot->rootTurn = turn;
+                    } else {
+                        slot->comReference = {v.m128_f32[0], v.m128_f32[1], v.m128_f32[2]};
+                        slot->comReferenceValid = valid;
+                        slot->comTurn = turn;
+                    }
+                }
+                if (slot->rootBone >= 0 && slot->comReferenceValid) break;
             }
     }
     auto* control = clip->animationControl.get();
@@ -316,6 +340,7 @@ void Sample(float delta, bool afterRuntime) {
         meta = clips;
     }
     static const RE::BSFixedString rootName("NPC Root [Root]");
+    static const RE::BSFixedString comName("NPC COM [COM ]");
     for (int role = 0; role < 2; ++role) {
         // Carry preserves a full root transform, including vertical movement.
         // Do not also rebase the carried actor's controller during that exit.
@@ -366,7 +391,11 @@ void Sample(float delta, bool afterRuntime) {
                 sample.time, sample.duration, delta, allow, nativeCopy ? sample.copiedSequence : frame, exit,
                 status.rootExitBudget, sample.rootReference,
                 status.lastEnd == PairedSession::EndReason::kMovementRecovery,
-                PairFeatures::MovementRecoveryActive(ticket, actors[role]), live && participant.inheritedAir);
+                PairFeatures::MovementRecoveryActive(ticket, actors[role]), live && participant.inheritedAir,
+                sample.rootTurn, sample.comReferenceValid ? scene->GetObjectByName(comName) : nullptr,
+                sample.comReference, sample.comTurn, sample.exited);
+            // The player's view stays where it looked while the handoff turns the body under it.
+            if (actor->IsPlayerRef()) CameraYaw::Keep(PairRootHandoff::StepTurn(role));
         }
     }
     if (afterRuntime && tail > status.rootExitBudget + 0.25f) {

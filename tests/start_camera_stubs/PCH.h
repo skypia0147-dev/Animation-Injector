@@ -1,10 +1,17 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <cmath>
+#include <memory>
 #include <utility>
 #include <type_traits>
 
+namespace Test {
+inline float frameSeconds = 0.01f;   // RE::GetSecondsSinceLastFrame
+inline bool tdmDirectional = false;  // PairStartControl::TdmDirectional (tests/PairStartCamera.cpp)
+}
 namespace RE {
+inline float GetSecondsSinceLastFrame() { return Test::frameSeconds; }
 inline unsigned actorQueries = 0, cameraQueries = 0;
 struct NiAVObject {};
 template<class T>
@@ -53,9 +60,14 @@ public:
         ++actorQueries;
         return {this};
     }
+    float heading = 1.f;
     float GetAngleZ() const {
         ++actorQueries;
-        return 1.f;
+        return heading;
+    }
+    void SetHeading(float a) {
+        ++actorQueries;
+        heading = a;
     }
 };
 namespace CameraStates {

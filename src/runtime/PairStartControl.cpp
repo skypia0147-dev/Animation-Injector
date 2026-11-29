@@ -144,6 +144,11 @@ void Lease::ReleaseForMovement(RE::ActorHandle actor) {
         if (role.actor == actor) role.rotationChanged = false;
     Release();
 }
+bool TdmPresent() { return TDM() != nullptr; }
+bool TdmDirectional() {
+    auto* api = TDM();
+    return api && api->GetDirectionalMovementState();
+}
 struct HeadtrackRequest {
     std::mutex mutex;
     bool cancelled = false, owned = false;

@@ -3,6 +3,7 @@
 #include "runtime/PairStartAir.h"
 #include <iostream>
 #include <cstdlib>
+#include <vector>
 using namespace AnimationInjector;
 namespace S = PairRootHandoff;
 void check(bool v, const char* message) {
@@ -182,6 +183,20 @@ int main() {
     held(-40, 2, false);
     check(near(a.position.y, 0), "real air wrote position");
     a.air = false;
+    // In air once the handoff runs on the ground: the released controller's moment in the air (11-29, the AI pair
+    // whose partner ragdolled: stopped 0.21 s into the end with 70 degrees left). The handoff goes on.
+    {
+        S::Reset();
+        a.position = {};
+        held(-80, 1, false);
+        held(-60, 2, false);
+        a.air = true;
+        held(-40, 3, false);
+        held(-20, 4, false);
+        a.air = false;
+        held(0, 5, false);
+        check(near(a.position.y, -80), "a moment in the air after the handoff began stopped it");
+    }
 
     // A kill move the engine started (NativePairEnd, traced in game 2026-10-03): the clip walks the root to -110,
     // the frozen controller reports "in air" for one frame before the end, the end begins in the clip's last
@@ -301,6 +316,179 @@ int main() {
         check(actor.writes == completedWrites && near(actor.position.x, 27) && near(actor.position.y, -59),
             "ordinary movement after completion was overwritten");
     }
+    // The rest axis the turn is read against: the bone axis most horizontal at rest (11-29).
+    {
+        const auto identity = S::RestTurnFrom(0, 0, 0, 1);
+        check(near(identity.axis.x, 1) && near(identity.direction.x, 1), "identity rest picked a vertical axis");
+        const float h = std::sqrt(.5f);  // 90 degrees about Y: X points down, Y and Z lie level
+        const auto aboutY = S::RestTurnFrom(0, h, 0, h);
+        check(near(aboutY.axis.x, 0) && near(std::hypot(aboutY.direction.x, aboutY.direction.y), 1),
+            "a vertical rest axis was chosen");
+    }
+    // The engine sets the bones' parent from the actor's heading each frame: a counterclockwise world turn of
+    // -heading (Skyrim's heading turns clockwise). The tests below do the same after each step.
+    auto follow = [](RE::NiAVObject& node, const RE::Actor& actor) { node.world.rotate.yaw = -actor.yaw; };
+    // A root that turned hands its turn over: the actor ends facing where the root faced (11-29).
+    {
+        S::State state;
+        RE::Actor actor;
+        RE::NiAVObject npc, root;
+        root.parent = &npc;
+        for (unsigned step = 0; step <= 10; ++step) {
+            root.local.rotate.yaw = 0.6f * (1.0f - step / 10.0f);
+            follow(npc, actor);
+            S::Update(state, 20, 0, S::Frame{&actor, &root, {}, .01f, true, step + 1, true, 2, false, false, false});
+        }
+        check(state.stopped && near(actor.yaw, -0.6f) && near(actor.position.x, 0) && near(actor.position.y, 0),
+            "the root's turn was not handed to the heading, or its own turn read as an outside change");
+    }
+    // A clip whose motion is on the body (the root stays; the COM turned 162 degrees and walked back 39, as Black
+    // Prior's counter): the actor ends where the COM stood, facing where it faced.
+    {
+        S::State state;
+        RE::Actor actor;
+        RE::NiAVObject npc, root, com;
+        root.parent = &npc;
+        com.parent = &root;
+        const RE::NiPoint3 rest{0, 0, 68};
+        const float turn = 162.0f / 57.29578f;
+        RE::NiPoint3 world0{};
+        for (unsigned step = 0; step <= 12; ++step) {
+            const float left = 1.0f - (step < 2 ? 0.0f : (step - 2) / 10.0f);  // two held frames, then the blend
+            com.local.translate = {0, -39.0f * left, 68};
+            com.local.rotate.yaw = turn * left;
+            follow(npc, actor);
+            root.world.rotate.yaw = npc.world.rotate.yaw;
+            S::Update(state, 21, 0,
+                S::Frame{
+                    &actor, &root, {}, .01f, true, step + 1, step >= 1, 2, false, false, false, {}, &com, rest, {}});
+            // Where the body stands in the world with the actor as the step left it (the engine's next pose).
+            RE::Matrix heading;
+            heading.yaw = -actor.yaw;
+            const auto bodyWorld =
+                actor.position + heading * RE::NiPoint3{com.local.translate.x, com.local.translate.y, 0};
+            if (step == 0) world0 = bodyWorld;
+            check(near(bodyWorld.x, world0.x) && near(bodyWorld.y, world0.y), "the body moved in the world mid-blend");
+        }
+        check(state.stopped && state.source == S::Source::kCom, "the COM was not taken when the root stays");
+        check(near(actor.yaw, -turn) && near(actor.position.x, world0.x) && near(actor.position.y, world0.y),
+            "the actor did not end where and as the body ended");
+    }
+    // A pair cut before its clip ends (the Black Prior counter at 2.5 of 2.6 s, the partner ragdolled): the body
+    // keeps where it stood and faced in the world as the end began, the whole blend through, and the actor ends so.
+    // turns: the COM's turn per step in degrees, the first as the end begins; its offset goes home with the steps.
+    const auto bodyHeld = [&](const std::vector<float>& turns, const char* what) {
+        S::State state;
+        RE::Actor actor;
+        RE::NiAVObject npc, root, com;
+        root.parent = &npc;
+        com.parent = &root;
+        const float deg = 1.0f / 57.29578f;
+        float body0 = 0;
+        RE::NiPoint3 place0{};
+        for (std::size_t step = 0; step < turns.size(); ++step) {
+            const float left = 1.0f - static_cast<float>(step) / static_cast<float>(turns.size() - 1);
+            com.local.rotate.yaw = turns[step] * deg;
+            com.local.translate = {3.5f * left, -43.8f * left, 68};
+            follow(npc, actor);
+            root.world.rotate.yaw = npc.world.rotate.yaw;
+            S::Update(state, 23, 0,
+                S::Frame{&actor, &root, {}, .01f, true, step + 1, step >= 1, 2, false, false, false, {}, &com,
+                    {0, 0, 68}, {}});
+            // The body in the world as the engine draws the next pose: facing (counterclockwise) and place.
+            RE::Matrix heading;
+            heading.yaw = -actor.yaw;
+            const float body = -actor.yaw + com.local.rotate.yaw;
+            const auto place = actor.position + heading * RE::NiPoint3{com.local.translate.x, com.local.translate.y, 0};
+            if (step == 0) body0 = body, place0 = place;
+            // Until it completes: what is left then (under 2 degrees, 2 units) is the idle's own sway.
+            if (!state.stopped)
+                check(std::fabs(std::remainder(body - body0, 6.2831853f)) < 1e-3f && near(place.x, place0.x) &&
+                          near(place.y, place0.y),
+                    what);
+        }
+        check(state.stopped && state.started && state.source == S::Source::kCom, what);
+        check(std::fabs(std::remainder(-actor.yaw - body0, 6.2831853f)) < 2.5f * deg, what);
+    };
+    {
+        // The clip still turning the body 108 degrees a second while the blend takes it home the short way.
+        std::vector<float> turns;
+        for (int i = 0; i <= 31; ++i) {
+            const float t = i * .01f, x = std::fmin(t / .3f, 1.0f), w = 1.0f - x * x * (3 - 2 * x);
+            turns.push_back(std::fmin(140.5f + 108.0f * t, 161.0f) * w);
+        }
+        bodyHeld(turns, "a COM still turning through the blend moved the body or stopped the handoff");
+    }
+    // The blend flipped to the long way round as the clip turned on (11-29 in game, the COM's turn step by step).
+    bodyHeld(
+        {139.5f, 140.56f, 141.27f, 141.25f, 140.51f, 139.05f, 136.83f, 133.82f, 166.30f, 173.16f, -179.10f, -170.49f,
+            -161.05f, -150.89f, -140.17f, -129.11f, -117.98f, -107.05f, -96.57f, -86.73f, -77.68f, -69.52f, -61.0f,
+            -53.0f, -45.0f, -38.0f, -31.0f, -25.0f, -19.0f, -14.0f, -9.0f, -5.0f, -2.0f, -0.5f, 0.0f},
+        "the blend's flip to the long way round moved the body or stopped the handoff");
+    // The COM is home when the pair clip leaves the graph (the end's blend is over): the combat idle's own turn of the
+    // body stays the pose's, and the idle's and the walk's sway after it are not handed over (11-29: 2 s past a kill
+    // move). Each update reports the heading it turned, which the caller gives the camera.
+    {
+        S::State state;
+        RE::Actor actor;
+        RE::NiAVObject npc, root, com;
+        root.parent = &npc;
+        com.parent = &root;
+        const float deg = 1.0f / 57.29578f;
+        const float turns[] = {100, 70, 40, 30};  // the blend lands on a combat idle turned 30 degrees
+        for (unsigned step = 0; step < 4; ++step) {
+            com.local.rotate.yaw = turns[step] * deg;
+            follow(npc, actor);
+            root.world.rotate.yaw = npc.world.rotate.yaw;
+            S::Update(state, 24, 0,
+                S::Frame{&actor, &root, {}, .01f, true, step + 1, step >= 1, 2, false, false, false, {}, &com,
+                    {0, 0, 68}, {}, step == 3});
+            // Skyrim's heading turns clockwise: the body's 30 degrees back counterclockwise are -30 of heading.
+            if (step == 2) check(near(state.stepTurn, -30 * deg), "the step's heading turn was not reported");
+        }
+        check(state.stopped && near(-actor.yaw, 70 * deg), "the COM was not home when the pair clip left");
+        // Every step goes into the 3D in its own frame (else the body shakes a step each frame).
+        check(actor.updates == actor.turns && actor.turns > 0, "a step was not put into the 3D at once");
+        const int turnsBefore = actor.turns;
+        com.local.rotate.yaw = 10 * deg;  // the idle sways on
+        S::Update(state, 24, 0,
+            S::Frame{&actor, &root, {}, .01f, true, 5, true, 2, false, false, false, {}, &com, {0, 0, 68}, {}, true});
+        check(actor.turns == turnsBefore && state.stepTurn == 0, "the idle's sway after the end was handed over");
+    }
+    // A hitch (a frame over 0.1 s, the clips loading as the scene began) or a paused frame is skipped: the handoff goes
+    // on and the actor still ends where the root ended (11-29: a user's kill moves stopped for the whole pair).
+    {
+        S::State state;
+        RE::Actor actor;
+        RE::NiAVObject npc, root;
+        root.parent = &npc;
+        const float deltas[] = {.25f, 0.0f, .01f, .01f, .5f, .01f, .01f};
+        const float ys[] = {-80, -80, -80, -60, -40, -20, 0};
+        for (unsigned step = 0; step < 7; ++step) {
+            root.local.translate = {0, ys[step], 0};
+            S::Update(state, 25, 0,
+                S::Frame{&actor, &root, {}, deltas[step], true, step + 1, step >= 3, 2, false, false, false});
+        }
+        check(state.stopped && state.started && near(actor.position.y, -80),
+            "a hitch or a paused frame stopped the handoff");
+    }
+    // An idle's sway of the COM is no motion: nothing moves.
+    {
+        S::State state;
+        RE::Actor actor;
+        RE::NiAVObject npc, root, com;
+        root.parent = &npc;
+        com.parent = &root;
+        for (unsigned step = 0; step <= 4; ++step) {
+            com.local.translate = {1.5f, -2.0f, 68};
+            com.local.rotate.yaw = .05f;
+            S::Update(state, 22, 0,
+                S::Frame{
+                    &actor, &root, {}, .01f, true, step + 1, true, 2, false, false, false, {}, &com, {0, 0, 68}, {}});
+        }
+        check(state.stopped && actor.writes == 0 && actor.turns == 0 && actor.controller.writes == 0,
+            "an idle's COM sway was handed over");
+    }
     std::cout
-        << "PairRootHandoff: role isolation, duplicate samples, completion, reset, death, ragdoll, cancellation, 3D loss, zero displacement, external movement, playing samples, early exit, long blend, inherited air and a native kill move end passed\n";
+        << "PairRootHandoff: role isolation, duplicate samples, completion, reset, death, ragdoll, cancellation, 3D loss, zero displacement, external movement, playing samples, early exit, long blend, inherited air, a native kill move end, root turn, COM motion, a COM turning through the blend, the blend's flip, a moment in the air and idle sway passed\n";
 }

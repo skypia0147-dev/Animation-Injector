@@ -61,11 +61,12 @@ struct ActorState {
 };
 struct TESObjectREFR {
     NiPoint3 position;
-    int writes = 0;
+    int writes = 0, updates = 0;
     void SetPosition(const NiPoint3& p) {
         position = p;
         ++writes;
     }
+    void Update3DPosition(bool) { ++updates; }
 };
 struct Actor : TESObjectREFR {
     unsigned id = 1;
@@ -82,5 +83,10 @@ struct Actor : TESObjectREFR {
     NiPoint3 GetPosition() const { return position; }
     ActorHandle GetHandle() const { return {id}; }
     float GetAngleZ() const { return yaw; }
+    int turns = 0;
+    void SetHeading(float a) {
+        yaw = a;
+        ++turns;
+    }
 };
 }

@@ -204,9 +204,14 @@ HKX에 넣은 주석 이벤트가 오면 기능을 실행합니다. 이벤트와
 등록의 `<Do>`에 값을 직접 써 두면, 보낸 동작이 `<EventValues>`를 주지 않을 때 그 값으로 실행합니다(1.1.0). 다른 모드의 동작이 재생하는 클립(OAR로 바꿔 넣은 클립 등)에서 오는 이벤트에 값을 주는 방법입니다. 동작이 `<EventValues>`를 주면 등록의 값은 전부 그것으로 바뀝니다. 흔들기·타격의 `duration`은 등록에 쓰지 않습니다.
 
 ```xml
-<Event name="MyMod_Special">
-  <Do op="strike" pick="area" radius="800" angle="60" ratio="5" reaction="stagger" strength="1"/>
-</Event>
+<?xml version="1.0" encoding="utf-8"?>
+<AnimationSet version="6" id="MyMod">
+  <EventRegistry>
+    <Event name="MyMod_Special">
+      <Do op="strike" pick="area" radius="800" angle="60" ratio="5" reaction="stagger" strength="1"/>
+    </Event>
+  </EventRegistry>
+</AnimationSet>
 ```
 
 | `op` | 하는 일 | 주요 값 |

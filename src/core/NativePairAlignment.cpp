@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/NativePairAlignment.h"
 #include "core/HeadingWatch.h"
+#include "core/CameraYaw.h"
 #include "core/SynchronizedSceneView.h"
 #include "core/NativePairRoles.h"
 #include "core/NativePairMarkCapture.h"
@@ -352,15 +353,7 @@ bool ReadRole(const SynchronizedSceneView::ActorInfo& info, Role& role, float& d
     return true;
 }
 // Keep the third-person view still while the player's body turns during a pair start.
-void KeepCameraYaw(float turn) {
-    if (!std::isfinite(turn) || turn == 0) return;
-    if (auto* camera = RE::PlayerCamera::GetSingleton();
-        camera && camera->currentState && camera->currentState->id == RE::CameraStates::kThirdPerson) {
-        auto* third = static_cast<RE::ThirdPersonState*>(camera->currentState.get());
-        if (third->freeRotationEnabled && std::isfinite(third->freeRotation.x))
-            third->freeRotation.x = PairAlignmentMath::Wrap(third->freeRotation.x - turn);
-    }
-}
+void KeepCameraYaw(float turn) { CameraYaw::Keep(turn); }
 void Place(Role& role, Pose pose) {
     HeadingWatch::OwnTurn own;
     auto actor = role.actor.get();

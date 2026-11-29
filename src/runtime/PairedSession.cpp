@@ -12,6 +12,7 @@
 #include "runtime/PairRecoveryGate.h"
 #include "runtime/PairStartAir.h"
 #include "runtime/PairStartControl.h"
+#include "runtime/PairStartCamera.h"
 
 namespace AnimationInjector::PairedSession {
 namespace {
@@ -74,6 +75,27 @@ std::array<RecentExit, 2> recentExits{};
 // (blocking, bashing, aiming) away from the alignment. Held by the ticket that asked; a connected pair takes it over.
 PairStartControl::YawLease yawLease;
 std::uint64_t yawOwner = 0;
+// After the pair the lease lingers until TDM's face-the-crosshair timer is over: TDM starts it (0.4 s) for any frame
+// the player blocks, bashes or attacks, and on getting the yaw back turns the player to the camera (11-29: the parry
+// window's isBlocking at the end's start, the lease returned 0.3 s later, then the player turned 172 degrees to the
+// camera with no input; the end's handoff had turned the body and kept the camera). Returned once the player was
+// neither blocking nor attacking for kYawQuiet, at once on move input, and after kYawLingerMax at the latest.
+// The camera's free orbit lingers with it (PairStartCamera): while TDM's yaw is held TDM's directional state is off,
+// so the engine turns free rotation off for a drawn weapon and turns the body by the orbit the end's handoff left
+// (11-29: 145 degrees in one frame, 0.01 s after the pair's camera lease went).
+std::uint64_t yawCamera = 0;
+bool yawLingers = false;
+float yawQuiet = 0, yawLingerAge = 0;
+RE::ActorHandle yawPlayer;
+constexpr float kYawQuiet = 0.45f, kYawLingerMax = 2.0f;
+// A pair entered with a move key down leaves the player walking that way once it ends, with no key down and no move
+// input (11-29: back held into the Black Prior counter, let go during it: 22.5 units back in 0.25 s; entered with no
+// key: nothing). The engine reads no controls while a synced scene plays, and the movement controller keeps the way
+// the keys gave before it, easing it out after the pair. The controls' input, a key's release, Actor::StopMoving and
+// the actor's moving flags (set again from it the next frame) changed nothing; handing the controller to the AI and
+// back starts the controls' side afresh (0.14 units then still). Done on the next update after a pair that did not
+// end by moving, with no move key down, outside the session's lock.
+RE::ActorHandle staleMovement;
 
 void TracePlacement(std::uint64_t id, const char* phase, float time, RE::Actor* self, RE::Actor* target) {
     if (!FrameworkSettings::Get().debug) return;
@@ -208,9 +230,29 @@ void Finish(EndReason a_reason) {
         status.initiator.exited, status.target.exited, status.initiator.graphStateRestored,
         status.target.graphStateRestored, status.initiator.graphUnavailable, status.target.graphUnavailable);
     status.lastEnd = a_reason;
-    if (yawOwner == status.ticket.request) {
-        yawLease.Release();
+    if (a_reason != EndReason::kMovementRecovery) {
+        auto initiator = status.initiator.actor.get();
+        auto target = status.target.actor.get();
+        staleMovement = initiator && initiator->IsPlayerRef() ? status.initiator.actor
+                        : target && target->IsPlayerRef()     ? status.target.actor
+                                                              : RE::ActorHandle{};
+    }
+    if (yawOwner == status.ticket.request && !PairStartControl::TdmPresent()) {
+        // Without TDM nothing turns the player when the yaw comes back: the pair's camera lease ends with the pair
+        // (PairStartCamera turns the body to the camera if the camera will not keep its orbit).
         yawOwner = 0;
+        yawLease.Release();
+    } else if (yawOwner == status.ticket.request) {
+        yawOwner = 0;
+        auto initiator = status.initiator.actor.get();
+        yawPlayer = initiator && initiator->IsPlayerRef() ? status.initiator.actor : status.target.actor;
+        yawLingers = true;
+        yawQuiet = yawLingerAge = 0;
+        if (auto player = yawPlayer.get()) {
+            // Taken over from the pair's own camera lease, held so that the next pair's start takes it over again.
+            yawCamera = PairStartCamera::Acquire(player.get(), nullptr);
+            PairStartCamera::Hold(yawCamera);
+        }
     }
     recentExits = {RecentExit{status.initiator.actor, {status.initiator.startGrounded, 0.0f}},
         RecentExit{status.target.actor, {status.target.startGrounded, 0.0f}}};
@@ -410,8 +452,10 @@ bool Submit(const Request& a_request, Ticket& a_ticket) {
         nextPlacementTrace = 0;
         a_ticket = status.ticket;
         if (self->IsPlayerRef() || target->IsPlayerRef()) {
-            yawLease.Acquire();  // kept as is when a connected pair still holds it
+            yawLease.Acquire();  // kept as is when a connected pair still holds it, or the last one's lingers
             yawOwner = a_ticket.request;
+            yawLingers = false;
+            yawCamera = 0;  // the new start's camera lease took it over
         }
     }
     PairFeatures::Begin(a_ticket, a_request.actionIndex, a_request.initiator, a_request.target);
@@ -639,6 +683,10 @@ void ResetOnLoad() {
     recentExits = {};
     yawLease.Release();  // TDM keeps a lease across loads: the old save's pair returns it
     yawOwner = 0;
+    yawLingers = false;
+    staleMovement = {};
+    PairStartCamera::Reset();  // no turn to the camera across a load
+    yawCamera = 0;
     movementRecovery = {};
     recoveryEvent = RE::BSFixedString();
     recoveryExitEvent = RE::BSFixedString();
@@ -671,6 +719,57 @@ void Update(float a_gameDelta) {
     {
         std::lock_guard lock(mutex);
         for (auto& recent : recentExits) recent.exit.age += a_gameDelta;
+        if (yawLingers) {
+            auto player = yawPlayer.get();
+            const auto* controls = RE::PlayerControls::GetSingleton();
+            const bool moving = controls && (std::fabs(controls->data.moveInputVec.x) > 0.1f ||
+                                                std::fabs(controls->data.moveInputVec.y) > 0.1f);
+            const bool busy = player && (player->IsBlocking() ||
+                                            player->AsActorState()->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone);
+            yawQuiet = busy ? 0 : yawQuiet + a_gameDelta;
+            yawLingerAge += a_gameDelta;
+            if (!player || moving || yawQuiet >= kYawQuiet || yawLingerAge >= kYawLingerMax) {
+                logger::debug("[PairStartControl] yaw lease returned after the pair: {} after {:.2f}s",
+                    !player                 ? "no player"
+                    : moving                ? "move input"
+                    : yawQuiet >= kYawQuiet ? "quiet"
+                                            : "time",
+                    yawLingerAge);
+                yawLease.Release();
+                PairStartCamera::Release(yawCamera);
+                yawCamera = 0;
+                yawLingers = false;
+            }
+        }
+    }
+    RE::ActorHandle stale;
+    {
+        std::lock_guard lock(mutex);
+        stale = std::exchange(staleMovement, RE::ActorHandle{});
+    }
+    if (auto player = stale.get(); player && player->Is3DLoaded() && !player->IsDead()) {
+        auto* map = RE::ControlMap::GetSingleton();
+        auto* events = RE::UserEvents::GetSingleton();
+        auto* devices = RE::BSInputDeviceManager::GetSingleton();
+        auto* keyboard = devices ? devices->GetKeyboard() : nullptr;
+        const auto* controls = RE::PlayerControls::GetSingleton();
+        bool down = controls && (std::fabs(controls->data.moveInputVec.x) > 0.1f ||
+                                    std::fabs(controls->data.moveInputVec.y) > 0.1f);
+        if (map && events && keyboard)
+            for (const auto* name : {&events->forward, &events->back, &events->strafeLeft, &events->strafeRight})
+                if (const auto key = map->GetMappedKey(name->c_str(), RE::INPUT_DEVICE::kKeyboard);
+                    key < 0x100 && keyboard->IsPressed(key))
+                    down = true;
+        const auto& flags = player->AsActorState()->actorState1;
+        const bool moving = flags.movingBack || flags.movingForward || flags.movingRight || flags.movingLeft;
+        auto* movement = player->GetActorRuntimeData().movementController.get();
+        if (!down && moving && movement && movement->GetControlsDriven()) {
+            movement->SetAIDriven();
+            movement->SetControlsDriven();
+            logger::debug("[PairB] the way the keys gave before the pair cleared (movement controller to the AI and "
+                          "back, controlsDriven={})",
+                movement->GetControlsDriven());
+        }
     }
     auto copy = ReadStatus();
     if (copy.phase == Phase::kIdle) return;

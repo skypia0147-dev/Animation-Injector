@@ -2,6 +2,7 @@
 #include "core/NativePairEnd.h"
 #include "core/NativePairEndPlan.h"
 #include "core/PairRootHandoff.h"
+#include "core/CameraYaw.h"
 #include "Settings.h"
 #include <array>
 #include <cstring>
@@ -20,6 +21,11 @@ struct Observation {
     bool looping = false, deactivated = false, excluded = false;
     RE::NiPoint3 reference{};  // the root bone's rest translation (skeleton reference pose)
     bool referenceValid = false;
+    // The COM and both bones' rest rotations (PairRootHandoff turns the actor and takes the COM's motion when the
+    // root stays).
+    PairRootHandoff::RestTurn rootTurn{}, comTurn{};
+    RE::NiPoint3 comReference{};
+    bool comValid = false;
     std::uintptr_t skeleton = 0;
     std::array<char, 128> file{};
 };
@@ -43,18 +49,34 @@ void FindRoot(Observation& o, const RE::hkaSkeleton* skeleton) {
     o.skeleton = reinterpret_cast<std::uintptr_t>(skeleton);
     o.reference = {};
     o.referenceValid = false;
+    o.rootTurn = o.comTurn = {};
+    o.comReference = {};
+    o.comValid = false;
     static const RE::BSFixedString rootName("NPC Root [Root]");
+    static const RE::BSFixedString comName("NPC COM [COM ]");
     if (skeleton->bones.size() <= 0 || skeleton->bones.size() >= 4096) return;
-    for (int i = 0; i < skeleton->bones.size(); ++i) {
+    bool rootSeen = false;
+    for (int i = 0; i < skeleton->bones.size() && !(rootSeen && o.comValid); ++i) {
         const char* name = skeleton->bones[i].name.c_str();
-        if (!name || std::strcmp(name, rootName.c_str()) != 0) continue;
-        if (i < skeleton->referencePose.size()) {
-            const auto& v = skeleton->referencePose[i].translation.quad;
-            o.reference = {v.m128_f32[0], v.m128_f32[1], v.m128_f32[2]};
-            o.referenceValid =
-                std::isfinite(o.reference.x) && std::isfinite(o.reference.y) && std::isfinite(o.reference.z);
+        if (!name) continue;
+        const bool isRoot = std::strcmp(name, rootName.c_str()) == 0;
+        if (!isRoot && std::strcmp(name, comName.c_str()) != 0) continue;
+        if (isRoot) rootSeen = true;
+        if (i >= skeleton->referencePose.size()) continue;
+        const auto& v = skeleton->referencePose[i].translation.quad;
+        const auto& q = skeleton->referencePose[i].rotation.vec.quad;
+        const RE::NiPoint3 translation{v.m128_f32[0], v.m128_f32[1], v.m128_f32[2]};
+        const bool valid = std::isfinite(translation.x) && std::isfinite(translation.y) && std::isfinite(translation.z);
+        const auto turn = PairRootHandoff::RestTurnFrom(q.m128_f32[0], q.m128_f32[1], q.m128_f32[2], q.m128_f32[3]);
+        if (isRoot) {
+            o.reference = translation;
+            o.referenceValid = valid;
+            o.rootTurn = turn;
+        } else {
+            o.comReference = translation;
+            o.comValid = valid;
+            o.comTurn = turn;
         }
-        return;
     }
 }
 // Main thread: forget a participant, unless the graph already started its next pair in that slot.
@@ -144,6 +166,7 @@ void Update(float delta) {
         ids = slots.identity;
     }
     static const RE::BSFixedString rootName("NPC Root [Root]");
+    static const RE::BSFixedString comName("NPC COM [COM ]");
     static const RE::BSFixedString syncedName("bIsSynced");
     for (std::size_t i = 0; i < Plan::kCapacity; ++i) {
         auto& h = handoffs[i];
@@ -185,7 +208,11 @@ void Update(float delta) {
                 // 0.3-0.4 s before its end); that is not a fall, as for the AI pairs' inherited air.
                 PairRootHandoff::Update(h.state, o.owner, 0,
                     PairRootHandoff::Frame{actor.get(), scene ? scene->GetObjectByName(rootName) : nullptr, o.reference,
-                        delta, true, frame, ending, Plan::kBudget, false, true, true});
+                        delta, true, frame, ending, Plan::kBudget, false, true, true, o.rootTurn,
+                        scene && o.comValid ? scene->GetObjectByName(comName) : nullptr, o.comReference, o.comTurn,
+                        o.deactivated});
+                // The player's view stays where it looked while the handoff turns the body under it.
+                if (actor->IsPlayerRef()) CameraYaw::Keep(h.state.stepTurn);
             }
         }
         // A finished handoff keeps its slot until the pair is over, so the same pair never starts again.

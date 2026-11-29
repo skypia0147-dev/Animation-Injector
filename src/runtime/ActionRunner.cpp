@@ -2,6 +2,7 @@
 #include "runtime/PairTargetMath.h"
 #include "runtime/ActionRunner.h"
 #include "runtime/AttackDataLayer.h"
+#include "runtime/PrecisionRecoil.h"
 #include "runtime/ClipPresence.h"
 #include "runtime/PartRunner.h"
 #include "runtime/PostCancelTime.h"
@@ -1124,6 +1125,7 @@ void ActionRunner::Recover(const char* a_why) {
                 // Hand facing back to locomotion while the source pose blends out.
                 ReleaseRotation();
                 MaintainRecoveryMovement();
+                PrecisionRecoil::Release(p, "recovery to movement");
             },
             [&] {
                 _state = State::kActive;
@@ -1153,6 +1155,7 @@ bool ActionRunner::BeginNormalExitMovement(std::uint64_t serial) {
     if (InterruptIfUnavailable()) return false;
     ReleaseRotation();
     MaintainRecoveryMovement();
+    PrecisionRecoil::Release(actor, "exit to movement");
     logger::debug(
         "[ExitBlendMove] action='{}' movement={} preserveBlend={:.3f}", Spec().id, _recoveryMovement, Spec().exitBlend);
     return _recoveryMovement;
@@ -1227,6 +1230,19 @@ void ActionRunner::Update(float a_delta) {
         if (auto* actor = Owner(); actor && actor->Is3DLoaded()) {
             bool allowed = false;
             if (actor->GetGraphVariableBool(VarAllowRotation(), allowed) && allowed) ApplyRotate(false);
+        }
+    }
+    // An open Rotate window holds the turn for its whole span: a graph modifier that writes bAllowRotation false as it
+    // goes off is overruled (11-29: Precision's recoil lock, released 0.63 s into the MCO add-on's recoil, took the turn
+    // with it until the action had left, so the camera stopped turning the body near the recoil's end).
+    if (_rotateOn && _state == State::kActive && !Spec().rotationLocked) {
+        if (auto* actor = Owner(); actor && actor->Is3DLoaded()) {
+            bool allowed = true;
+            if (actor->GetGraphVariableBool(VarAllowRotation(), allowed) && !allowed) {
+                actor->SetGraphVariableBool(VarAllowRotation(), true);
+                logger::debug(
+                    "[{}] Rotate window: bAllowRotation was turned off at {:.2f}s, on again", Spec().id, _elapsed);
+            }
         }
     }
     if (_state == State::kBlendingOut) {
@@ -1487,6 +1503,11 @@ void ActionRunner::Finish() {
     // The previousAction condition's record: completed = played to its own exit (only while a check needs it).
     ActionHistory::Record(_owner, _idx, _exitSent);
     _state = State::kIdle;
+    // Precision's recoil (runtime/PrecisionRecoil.h): released once the actor's last action of ours is over.
+    if (auto *owner = Owner(); owner && !Actions::FindRunner(owner, [&](int action, ActionRunner& r) {
+            return action != _idx && r.GetState() != State::kIdle;
+        }))
+        PrecisionRecoil::Release(owner, "action end");
     _elapsed = 0.0f;
     _exitSent = false;
     _clipDuration = 0.0f;

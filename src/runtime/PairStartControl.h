@@ -41,6 +41,10 @@ struct Lease {
     // Transfer the moving participant to locomotion, without restoring its old rotation mode.
     void ReleaseForMovement(RE::ActorHandle actor);
 };
+// TrueDirectionalMovement is loaded (its API answered).
+bool TdmPresent();
+// TDM steers the player by its directional movement now (its camera keeps a free orbit). Main thread.
+bool TdmDirectional();
 struct HeadtrackRequest;
 // TDM's player head tracking turns the head, neck and spine toward the camera or a target, which
 // bends everything below them (a carrying arm) away from the paired clip. Carry holds it off for
