@@ -381,13 +381,16 @@ One attack data sets together whether it is a power attack (the power attack sta
 | Type | Attack data | Perks |
 |---|---|---|
 | Standing | `attackPowerStartInPlace`, `attackPowerStartDualWield`, `attackPowerStartH2HCombo` | Savage Strike, Devastating Blow, Dual Savagery |
-| Forward | `attackPowerStartForward`, `attackPowerStart_Sprint`, `attackPowerStart_2HMSprint`, `attackPowerStart_2HWSprint`, the unarmed forward power attacks | Critical Charge, Great Critical Charge, Dual Savagery |
+| Forward (forward) | `attackPowerStartForward`, the unarmed forward power attacks | Dual Savagery |
+| Forward (sprint) | `attackPowerStart_Sprint`, `attackPowerStart_2HMSprint`, `attackPowerStart_2HWSprint` | Critical Charge, Great Critical Charge, Dual Savagery |
 | Back | `attackPowerStartBackward` | Paralyzing Strike, Warmaster |
 | Side | `attackPowerStartLeft`, `attackPowerStartRight` | Sweep |
 | None | every normal attack | none |
 
 - A power attack (one with a type above) does damage x2 and stagger 1. Except: `attackPowerStartDualWield` damage x1.5 and stamina x0.5, the unarmed forward power attacks stagger 0.5, `attackPowerStartH2HCombo` damage x1.
 - A normal attack does damage x1 and stagger 0. Only `attackStart` has a strike angle of 50 degrees (the others 35), so without Precision it hits a little wider.
+- Forward and sprint are the same Forward type. Critical Charge and Great Critical Charge also need **the engine to see the actor sprinting at the hit** (`IsSprinting`). They read the sprint state, not the name: sprint data without sprinting gets neither.
+- For now the engine turns the sprint state off as soon as an Animation Injector action plays (0.004 s after a sprint power attack action started), so a sprint power attack played by an action gets neither of the two.
 - Perk overhaul mods may use other conditions.
 
 ## NPC attack chains

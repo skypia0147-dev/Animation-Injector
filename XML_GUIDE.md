@@ -381,13 +381,16 @@ HKX 주석에 `AI.명령|값|값`을 넣으면 등록 없이 그 시각에 기�
 | 종류 | 공격 데이터 | 붙는 특전 |
 |---|---|---|
 | Standing | `attackPowerStartInPlace`, `attackPowerStartDualWield`, `attackPowerStartH2HCombo` | Savage Strike, Devastating Blow, Dual Savagery |
-| Forward | `attackPowerStartForward`, `attackPowerStart_Sprint`, `attackPowerStart_2HMSprint`, `attackPowerStart_2HWSprint`, 맨손 전방 파워 | Critical Charge, Great Critical Charge, Dual Savagery |
+| Forward (전방) | `attackPowerStartForward`, 맨손 전방 파워 | Dual Savagery |
+| Forward (질주) | `attackPowerStart_Sprint`, `attackPowerStart_2HMSprint`, `attackPowerStart_2HWSprint` | Critical Charge, Great Critical Charge, Dual Savagery |
 | Back | `attackPowerStartBackward` | Paralyzing Strike, Warmaster |
 | Side | `attackPowerStartLeft`, `attackPowerStartRight` | Sweep |
 | 없음 | 일반 공격 전부 | 없음 |
 
 - 파워어택(위 표의 종류가 있는 것)은 피해 ×2·경직 1입니다. 예외: `attackPowerStartDualWield` 피해 ×1.5·스태미나 ×0.5, 맨손 전방 파워 경직 0.5, `attackPowerStartH2HCombo` 피해 ×1.
 - 일반 공격은 피해 ×1·경직 0입니다. `attackStart`만 타격 각도가 50°(다른 것은 35°)라 Precision 없이 맞는 범위가 조금 넓습니다.
+- 전방과 질주는 같은 Forward 종류입니다. Critical Charge·Great Critical Charge는 Forward에 더해 **맞는 순간 엔진이 그 액터를 질주 중으로 볼 때**(`IsSprinting`)만 붙습니다. 이름이 아니라 질주 상태를 보므로, 질주 데이터라도 질주 중이 아니면 붙지 않습니다.
+- 현재 Animation Injector 동작이 재생되면 엔진이 질주 상태를 바로 끕니다(질주 파워어택 동작 시작 0.004초 뒤). 그래서 동작으로 재생하는 질주 파워어택에는 이 두 특전이 붙지 않습니다.
 - 특전 오버홀 모드는 조건이 다를 수 있습니다.
 
 ## NPC의 공격 연계
