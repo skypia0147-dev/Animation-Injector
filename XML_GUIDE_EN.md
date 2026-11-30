@@ -350,17 +350,47 @@ For an action that changes how the weapon is held, such as switching to a revers
 
 ## Attack data by event
 
-1.1.0. Attack data is what the engine reads as "what attack is this": the damage multiplier, the stagger, whether it is a power attack and which hand's weapon strikes. An action usually names it with `<Action attack="attackStart">`. When OAR swaps the same action's HKX per moveset, one moveset's clip may swing the left hand while the attack data is still the right hand's. Such a clip names its own attack data in an annotation.
+1.1.0. Attack data is what the engine reads as "what attack is this": the damage multiplier, the stagger, whether it is a power attack, which hand's weapon strikes and the perks that apply. There are three ways to set it.
+
+| When | Way |
+|---|---|
+| One action, one attack data | the action's `attack=` |
+| The hand changes within a clip, or OAR swaps the clip per moveset and the value has to differ | the HKX annotation `AI.AttackDataOn` |
+| Several clips use the same value, kept in one place in the XML | the registered event `attackDataOn` |
+
+The name is the event name of one of the race's attack data (`attackStart`, `attackStartLeftHand`, `attackPowerStartInPlace`, `bashStart` …, see "Which name to pick" below). A name the race does not have changes nothing, and the log lists the names it has.
+
+**The action's `attack=`** (`<Action id="Power1" clip="…" attack="attackPowerStartInPlace">`)
+
+- Put in as the action starts playing; the value from before comes back as it ends.
+- In a combo the next action's value takes over. An earlier action ending late leaves the next one's value alone.
+- If the engine starts a vanilla attack during the action and changes the value, it is the engine's from then on, and the action's end does not put anything back.
+- When the action kept an attack event from the vanilla graph (a transition took an attack key pressed during it, say), that vanilla attack never plays: the value the engine wrote for the event is replaced by the action's on the next update, before the hit.
+
+**The HKX annotation** `AI.AttackDataOn|name`, `AI.AttackDataOn|name|seconds`, `AI.AttackDataOff`
 
 ```
-0.10  AI.AttackDataOn|attackStartLeftHand
+0.10  AI.AttackDataOn|attackStartLeftHand|0.4
+0.35  HitFrame
 ```
 
-- The name is the event name of one of the race's attack data (`attackStart`, `attackStartLeftHand`, `attackPowerStartInPlace`, `bashStart` …). A name the race does not have changes nothing, and the log lists the names it has.
-- Put it before `HitFrame`. It is over the action's `attack=`, and each one in a clip changes it again (right hand, left hand, right hand).
-- It ends at whichever comes first: `AI.AttackDataOff` (or an event registered with `attackDataOff`), the end of the clip that sent it, played through or cut short (no off annotation needed), the time written after the name (`AI.AttackDataOn|name|0.4`), or the engine putting in attack data of its own (a vanilla attack starting). Then the action's `attack=` is back, or the value from before once the action has ended too.
-- Also usable as a registered event: `<Event name="MyLeftSwing"><Do op="attackDataOn" name="attackStartLeftHand"/></Event>`, `<Event name="MySwingEnd"><Do op="attackDataOff"/></Event>`. An animation that is not one of our actions (another mod's, vanilla, OAR) changes its actor the same way, and the end of that clip gives the value back.
-- Which hand's weapon strikes: the engine decides by the attack data. A dual-wield clip that swings the left hand (`weaponLeftSwing`) with the right hand's attack data still strikes with the right-hand weapon (and its enchantment); with the left hand's attack data it strikes with the left-hand weapon. With Precision installed, Precision strikes with the hand of the swing annotation (`weaponSwing` / `weaponLeftSwing`), so the hand follows the annotation and only the rest of the attack data (damage multiplier, stagger, power attack) follows the name.
+- `|seconds` is how long the value holds from the annotation. The example uses the left-hand data from 0.10 to 0.50 s of the clip and ends by itself at 0.50 s, with no off annotation. It counts game time: it does not run down while the game is paused, and runs slower in slow motion. Without it there is no time limit; with it, any of the ends below that comes first still ends it (it is "at most this long").
+- Put it before `HitFrame`: the engine and Precision read the value at the hit.
+- It is over the action's `attack=`, and each one in a clip changes it again. For a right, left, right three-hit clip, put `AI.AttackDataOn|attackStartLeftHand|0.3` before the second hit; if the action's `attack=` is a right-hand value, it is back by the third hit.
+- It ends at whichever comes first: `AI.AttackDataOff`, the end of the clip that sent it, played through or cut short (no off annotation needed), its `|seconds` running out, or the engine starting a vanilla attack and changing the value. Then the action's `attack=` is back, or the value from before once the action has ended too.
+
+**The registered event** `<Do op="attackDataOn" name="name" duration="seconds"/>`, `<Do op="attackDataOff"/>`
+
+```
+<Event name="MyLeftSwing"><Do op="attackDataOn" name="attackStartLeftHand" duration="0.4"/></Event>
+<Event name="MySwingEnd"><Do op="attackDataOff"/></Event>
+```
+
+- The HKX holds only the event name (`MyLeftSwing`); which attack data it uses is set in one place in the XML, easy to change later when many clips or movesets use it.
+- `duration` is the annotation's `|seconds` (0 to 60, none for no limit). The ends and the value that comes back are the annotation's.
+- An animation that is not one of our actions (another mod's, vanilla, OAR) sending the event changes its actor the same way, and the end of that clip gives the value back.
+
+**Which hand's weapon strikes**: the engine decides by the attack data. A dual-wield clip that swings the left hand (`weaponLeftSwing`) with the right hand's attack data still strikes with the right-hand weapon (and its enchantment); with the left hand's attack data it strikes with the left-hand weapon. With Precision installed, Precision strikes with the hand of the swing annotation (`weaponSwing` / `weaponLeftSwing`) or of the collision node, so the hand follows the clip and only the rest of the attack data (damage multiplier, stagger, power attack, perks) follows the name.
 
 ### Which name to pick
 
