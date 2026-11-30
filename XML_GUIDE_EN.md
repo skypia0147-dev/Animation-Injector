@@ -612,7 +612,7 @@ A QTE shows on screen during an action, and the result leads to a different acti
 
 - Keyboard (`key`): `A`~`Z`, `0`~`9`, `F1`~`F12`, `Space` `Enter` `Tab` `Esc` `Backspace` `LShift` `RShift` `LCtrl` `RCtrl` `LAlt` `RAlt` `CapsLock` `Up` `Down` `Left` `Right` `Home` `End` `PageUp` `PageDown` `Insert` `Delete` `Num0`~`Num9` `NumEnter` `NumPlus` `NumMinus` `NumMul` `NumDiv` `NumDot` `Minus` `Equals` `LBracket` `RBracket` `Semicolon` `Apostrophe` `Grave` `Backslash` `Comma` `Period` `Slash`, mouse `Mouse1`~`Mouse7` `MouseWheelUp` `MouseWheelDown`
 - Gamepad (`gamepad`): `A` `B` `X` `Y` `LB` `RB` `LT` `RT` `LS` `RS` `Start` `Back` `Up` `Down` `Left` `Right`
-- Game controls (`control`, in place of `key` and `gamepad`): `jump` `sprint` `sneak` `activate` `readyWeapon` `shout` `rightAttack` `leftAttack` `togglePOV` `run` `toggleRun` `autoMove` `wait` `favorites` `tweenMenu`. They follow the player's key bindings, and when such a press starts an action, the game's own action (the actual jump and so on) does not happen.
+- Game controls (`control`, in place of `key` and `gamepad`): `jump` `sprint` `sneak` `activate` `readyWeapon` `shout` `rightAttack` `leftAttack` `togglePOV` `run` `toggleRun` `autoMove` `wait` `favorites` `tweenMenu`. They follow the player's key bindings, and when such a press starts an action, the game's own action (the actual jump and so on) does not happen. The same holds for a `key` or `gamepad` bound to a game control (1.1.0): a start on `key="Mouse1"` (right attack) does not cast the right-hand staff too.
 
 Key names are physical keys, whatever the keyboard input language.
 
@@ -628,7 +628,7 @@ Key names are physical keys, whatever the keyboard input language.
 - The times are in `AnimationInjector.ini` under `[Input]`: `fPressHoldTime` (shorter is a `tap`, longer a `hold`; default 0.2 s) and `fPressDoubleWindow` (from the first release to the second press; default 0.25 s).
 - A key waits only for the kinds it has. The conditions (movement direction and the rest) are read when it goes down; when no kind could start then, it does not wait. The movement direction is the one of the first press.
 - The same key's `down` starts are tried first; one that starts takes the press whole.
-- A game control's press that no start takes goes back to the game, late by the wait. Example: `<Start control="jump" press="tap" to="Dodge"/>` dodges on a short press and still jumps on a long one.
+- A game control's press (or a `key` or `gamepad` bound to one) that no start takes goes back to the game, late by the wait. Example: `<Start control="jump" press="tap" to="Dodge"/>` dodges on a short press and still jumps on a long one.
 - Game controls that open a menu (`wait` `favorites` `tweenMenu`) open it the moment they go down, so they take `down` only.
 
 **Press kinds on a transition (1.0.8 or later)**: a key transition (`<Transition key|gamepad|control>`) takes the same `press`. The playing action tells its transition keys apart the way a start's key is.

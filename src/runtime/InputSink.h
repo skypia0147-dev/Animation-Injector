@@ -57,6 +57,9 @@ private:
         bool down = false;                   // the key now
         float downAt = 0.0f;                 // when its first press went down (the held time counts from it)
         bool send = false, sendTap = false;  // a late press for the game, sent on the next tick
+        // The game control whose press this is for the game (none: the game gets it as it comes, the wait
+        // keeps nothing): its own control, or the control a key or button is bound to (11-30).
+        GameControl control = GameControl::kNone;
     };
     static const std::vector<int>& ActionsOf(Source source, std::uint32_t code);
     // Starts the actions of the list pressed this way that can start (dry: only whether one could). True when one
@@ -64,8 +67,10 @@ private:
     static bool Start(
         const std::vector<int>& list, PressKinds::Press press, ConditionValues::Request* request, bool dry);
     Pressed* Find(Source source, std::uint32_t code);
-    // A button of this input went down or up. True: keep this press from the game.
-    bool OnPress(const RE::ButtonEvent& event, Source source, std::uint32_t code);
+    // A button of this input went down or up. True: keep this press from the game. `control`: the game control the
+    // button is bound to, the press given back to the game when a wait ends with nothing taking it (none: not
+    // given back).
+    bool OnPress(const RE::ButtonEvent& event, Source source, std::uint32_t code, GameControl control);
     void Settle(Pressed& pressed);
     // Presses a leaving action told apart (ActionLinks::TakeForwards): what their key starts when pressed that way.
     void StartForwards();

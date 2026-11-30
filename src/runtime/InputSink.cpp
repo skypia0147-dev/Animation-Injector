@@ -243,13 +243,20 @@ RE::BSEventNotifyControl InputSink::ProcessEvent(RE::InputEvent* const* a_event,
         // The actions this button starts, by how it is pressed (runtime/PressKinds.h). A running one ignores it:
         // what follows it takes its keys through ActionLinks (comboInput above).
         if (comboInput) continue;
+        // A press that starts one of ours, or that waits to tell its kind, is kept from the game when its key is a
+        // game control: the game does not jump too. That holds whether the start names the control or the key
+        // (11-30 report: a part action on gamepad="RT" let the game cast the right-hand staff too, and the cast ended
+        // the part action the next frame). A press nothing takes goes to the game as usual.
         const bool pad = dev == RE::INPUT_DEVICE::kGamepad;
+        bool ours = false;
         if (pad || dev == RE::INPUT_DEVICE::kKeyboard || dev == RE::INPUT_DEVICE::kMouse)
-            OnPress(*be, pad ? Source::kPad : Source::kKey, pad ? id : code);
-        // A game control's press that starts one of ours, or that waits to tell its kind, is kept from the game:
-        // the game does not jump too. A press nothing takes goes to the game as usual.
-        if (control != GameControl::kNone && OnPress(*be, Source::kControl, static_cast<std::uint32_t>(control)))
-            keep();
+            ours = OnPress(*be, pad ? Source::kPad : Source::kKey, pad ? id : code, control);
+        // The key's side holds the press (a start took it, or it waits to tell its kind): it alone gives it back to
+        // the game, the control's own starts do not, so the game never gets it twice.
+        if (control != GameControl::kNone &&
+            OnPress(*be, Source::kControl, static_cast<std::uint32_t>(control), ours ? GameControl::kNone : control))
+            ours = true;
+        if (ours && control != GameControl::kNone) keep();
     }
     return RE::BSEventNotifyControl::kContinue;
 }
@@ -303,11 +310,13 @@ InputSink::Pressed* InputSink::Find(Source source, std::uint32_t code) {
     return nullptr;
 }
 
-bool InputSink::OnPress(const RE::ButtonEvent& event, Source source, std::uint32_t code) {
+bool InputSink::OnPress(const RE::ButtonEvent& event, Source source, std::uint32_t code, GameControl control) {
     const auto& list = ActionsOf(source, code);
     auto* pressed = Find(source, code);
     if (list.empty() && !pressed) return false;
-    const bool game = source == Source::kControl;
+    // A press a wait keeps is given back to the game when nothing takes it, as `control`'s press (none: the game got
+    // it as it came, or another side gives it back).
+    const bool game = control != GameControl::kNone;
     if (pressed) Settle(*pressed);  // an expired wait first
     if (event.IsDown()) {
         // A start on the moment it goes down takes the press whole, before any wait.
@@ -334,6 +343,7 @@ bool InputSink::OnPress(const RE::ButtonEvent& event, Source source, std::uint32
             pressed->device = event.device.get();
             pressed->idCode = event.GetIDCode();
             pressed->userEvent = event.QUserEvent();
+            pressed->control = game ? control : GameControl::kNone;
         }
         pressed->down = true;
         const auto step = pressed->classifier.Down(_now, kinds, game, _timing);
@@ -395,7 +405,7 @@ void InputSink::Act(Pressed& pressed, PressKinds::Outcome outcome) {
         started);
     // The held time of what it started counts from its first press (a hold's charge, runtime/HeldKeys.h).
     if (started) HeldKeys::Get().SetChain({pressed.source, pressed.code}, pressed.downAt);
-    if (started || pressed.source != Source::kControl) return;
+    if (started || pressed.control == GameControl::kNone) return;
     // Its actions started nothing after all (a condition changed while it waited): the press is the game's.
     if (pressed.down) pressed.classifier.ToGame();
     ToGame(pressed, !pressed.down);
@@ -405,7 +415,7 @@ void InputSink::ToGame(Pressed& pressed, bool tap) {
     pressed.send = true;
     pressed.sendTap = tap;
     // A key still down: the game gets its press now and its release when it comes.
-    if (!tap) _swallowRelease[pressed.code] = false;
+    if (!tap && pressed.control != GameControl::kNone) _swallowRelease[static_cast<int>(pressed.control)] = false;
 }
 
 void InputSink::Tick(float delta) {
