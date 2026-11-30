@@ -362,6 +362,34 @@ For an action that changes how the weapon is held, such as switching to a revers
 - Also usable as a registered event: `<Event name="MyLeftSwing"><Do op="attackDataOn" name="attackStartLeftHand"/></Event>`, `<Event name="MySwingEnd"><Do op="attackDataOff"/></Event>`. An animation that is not one of our actions (another mod's, vanilla, OAR) changes its actor the same way, and the end of that clip gives the value back.
 - Which hand's weapon strikes: the engine decides by the attack data. A dual-wield clip that swings the left hand (`weaponLeftSwing`) with the right hand's attack data still strikes with the right-hand weapon (and its enchantment); with the left hand's attack data it strikes with the left-hand weapon. With Precision installed, Precision strikes with the hand of the swing annotation (`weaponSwing` / `weaponLeftSwing`), so the hand follows the annotation and only the rest of the attack data (damage multiplier, stagger, power attack) follows the name.
 
+### Which name to pick
+
+One attack data sets together whether it is a power attack (the power attack stamina the engine takes at each `HitFrame`), the damage and stagger, the hand (without Precision) and the perks that apply. They cannot be picked apart. The numbers are the vanilla race's (`NordRace`).
+
+**Hand (the weapon and its enchantment)**: each right-hand name has a left-hand pair.
+
+| Right hand | Left hand |
+|---|---|
+| `attackStart` / `attackStartSprint` | `attackStartLeftHand` / `attackStartSprintLeftHand` |
+| `attackPowerStartInPlace` / `Forward` / `Backward` | `attackPowerStartInPlaceLeftHand` / `ForwardLeftHand` / `BackLeftHand` |
+| `attackPowerStartLeft` / `Right` | `attackPowerStartLeftLeftHand` / `RightLeftHand` |
+| `attackPowerStart_Sprint` | `attackPowerStart_SprintLeftHand` |
+| `AttackStartH2HRight` / `attackPowerStartForwardH2HRightHand` (unarmed) | `AttackStartH2HLeft` / `attackPowerStartForwardH2HLeftHand` |
+
+**Perks**: the vanilla perks read the attack data's type (`IsAttackType`). The other conditions, such as the weapon type, are each perk's own.
+
+| Type | Attack data | Perks |
+|---|---|---|
+| Standing | `attackPowerStartInPlace`, `attackPowerStartDualWield`, `attackPowerStartH2HCombo` | Savage Strike, Devastating Blow, Dual Savagery |
+| Forward | `attackPowerStartForward`, `attackPowerStart_Sprint`, `attackPowerStart_2HMSprint`, `attackPowerStart_2HWSprint`, the unarmed forward power attacks | Critical Charge, Great Critical Charge, Dual Savagery |
+| Back | `attackPowerStartBackward` | Paralyzing Strike, Warmaster |
+| Side | `attackPowerStartLeft`, `attackPowerStartRight` | Sweep |
+| None | every normal attack | none |
+
+- A power attack (one with a type above) does damage x2 and stagger 1. Except: `attackPowerStartDualWield` damage x1.5 and stamina x0.5, the unarmed forward power attacks stagger 0.5, `attackPowerStartH2HCombo` damage x1.
+- A normal attack does damage x1 and stagger 0. Only `attackStart` has a strike angle of 50 degrees (the others 35), so without Precision it hits a little wider.
+- Perk overhaul mods may use other conditions.
+
 ## NPC attack chains
 
 1.1.0. A vanilla NPC sends its next attack (a light `attackStart`, a power `attackPowerStart…`) inside its attack clip's `AttackWinStart`~`AttackWinEnd` window. Another mod's clips (an MCO moveset, say) carry that mod's window events instead (`MCO_WinOpen`/`MCO_WinClose`), so the NPC never sees a window and strikes once per clip end. Three things chain an NPC's attacks:

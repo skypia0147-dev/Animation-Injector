@@ -362,6 +362,34 @@ HKX 주석에 `AI.명령|값|값`을 넣으면 등록 없이 그 시각에 기�
 - 등록 이벤트로도 씁니다: `<Event name="MyLeftSwing"><Do op="attackDataOn" name="attackStartLeftHand"/></Event>`, `<Event name="MySwingEnd"><Do op="attackDataOff"/></Event>`. 우리 동작이 아닌 애니메이션(다른 모드·바닐라·OAR)이 보낸 것도 그 액터에 적용하고, 그 클립이 끝나면 되돌립니다.
 - 어느 손 무기로 치는지: 엔진은 공격 데이터로 정합니다. 쌍수에서 왼손으로 휘두르는 클립(`weaponLeftSwing`)이라도 공격 데이터가 오른손 것이면 오른손 무기(와 그 마법부여)로 칩니다. 왼손 공격 데이터를 주면 왼손 무기로 칩니다. Precision을 쓰면 Precision이 휘두르기 주석(`weaponSwing`/`weaponLeftSwing`)의 손으로 치므로 손은 주석대로이고, 공격 데이터의 나머지(피해 배율·경직·파워어택)만 따릅니다.
 
+### 어떤 이름을 고를지
+
+공격 데이터 하나가 파워어택 여부(엔진이 `HitFrame`마다 깎는 파워어택 스태미나), 피해·경직, 손(Precision이 없을 때), 붙는 특전을 함께 정합니다. 일부만 따로 고를 수는 없습니다. 값은 바닐라 종족(`NordRace`) 기준입니다.
+
+**손(무기와 그 마법부여)**: 오른손 이름마다 왼손 짝이 있습니다.
+
+| 오른손 | 왼손 |
+|---|---|
+| `attackStart` / `attackStartSprint` | `attackStartLeftHand` / `attackStartSprintLeftHand` |
+| `attackPowerStartInPlace` / `Forward` / `Backward` | `attackPowerStartInPlaceLeftHand` / `ForwardLeftHand` / `BackLeftHand` |
+| `attackPowerStartLeft` / `Right` | `attackPowerStartLeftLeftHand` / `RightLeftHand` |
+| `attackPowerStart_Sprint` | `attackPowerStart_SprintLeftHand` |
+| `AttackStartH2HRight` / `attackPowerStartForwardH2HRightHand` (맨손) | `AttackStartH2HLeft` / `attackPowerStartForwardH2HLeftHand` |
+
+**특전**: 바닐라 특전은 공격 데이터의 종류(`IsAttackType`)를 봅니다. 무기 종류 같은 나머지 조건은 특전마다 따로 있습니다.
+
+| 종류 | 공격 데이터 | 붙는 특전 |
+|---|---|---|
+| Standing | `attackPowerStartInPlace`, `attackPowerStartDualWield`, `attackPowerStartH2HCombo` | Savage Strike, Devastating Blow, Dual Savagery |
+| Forward | `attackPowerStartForward`, `attackPowerStart_Sprint`, `attackPowerStart_2HMSprint`, `attackPowerStart_2HWSprint`, 맨손 전방 파워 | Critical Charge, Great Critical Charge, Dual Savagery |
+| Back | `attackPowerStartBackward` | Paralyzing Strike, Warmaster |
+| Side | `attackPowerStartLeft`, `attackPowerStartRight` | Sweep |
+| 없음 | 일반 공격 전부 | 없음 |
+
+- 파워어택(위 표의 종류가 있는 것)은 피해 ×2·경직 1입니다. 예외: `attackPowerStartDualWield` 피해 ×1.5·스태미나 ×0.5, 맨손 전방 파워 경직 0.5, `attackPowerStartH2HCombo` 피해 ×1.
+- 일반 공격은 피해 ×1·경직 0입니다. `attackStart`만 타격 각도가 50°(다른 것은 35°)라 Precision 없이 맞는 범위가 조금 넓습니다.
+- 특전 오버홀 모드는 조건이 다를 수 있습니다.
+
 ## NPC의 공격 연계
 
 1.1.0. 바닐라 NPC는 공격 클립의 `AttackWinStart`~`AttackWinEnd` 창에서 다음 공격(약공격 `attackStart`, 파워어택 `attackPowerStart…`)을 보냅니다. 다른 모드의 클립(예: MCO 무브셋)에는 이 창 대신 그 모드의 창 이벤트(`MCO_WinOpen`/`MCO_WinClose`)만 있어서, NPC가 창을 모른 채 클립이 끝날 때마다 한 번씩만 칩니다. 세 가지로 NPC의 공격을 잇습니다.
