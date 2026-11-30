@@ -127,6 +127,8 @@ bool RotationWindowOpen(RE::Actor* actor);
 // Main thread (ViewGuard): ends every running player action and pending link through its exit blend.
 void CancelPlayerRun(const char* reason);
 bool HyperArmorFor(RE::Actor* a_actor);  // 그 액터의 실행기 중 스태거 무시 구간 (IFrame 포함)
+// Any thread (as HyperArmorFor): a running action of this actor started while it sprinted (runtime/SprintHit.h).
+bool StartedSprintingFor(RE::Actor* a_actor);
 
 void InstallHooks();  // PlayerCharacter::Update, 애니 이벤트 싱크
 void BeforeGameLoad();

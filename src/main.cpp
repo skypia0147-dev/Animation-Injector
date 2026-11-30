@@ -10,6 +10,7 @@
 #include "core/ExitBlendHooks.h"
 #include "core/PairInputGate.h"
 #include "runtime/PairFeatures.h"
+#include "runtime/SprintHit.h"
 #include "runtime/EventEffects.h"
 #include "runtime/GripHold.h"
 #include "runtime/ActionHistory.h"
@@ -193,6 +194,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
     PlayerHooks::Install();      // NotifyAnimationGraph: HyperArmor, event triggers
     AirControl::Install();       // Install before the optional diagnostic wrapper.
     GraphEventHooks::Install();  // hkbStateMachine::handleEvent: handoff guard, exit-blend capture, diagnostics
+    SprintHit::Install();        // HitData::Populate callers: a sprint-started action's hit counts as sprinting
     StartupRecord::Mark("plugin-loaded");
 
     SKSE::GetMessagingInterface()->RegisterListener([](SKSE::MessagingInterface::Message* msg) {

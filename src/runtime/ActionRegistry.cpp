@@ -545,6 +545,7 @@ void DrainTriggers(float delta) {
             const auto& spec = g_specs[item.action];
             if (auto* runner = RunnerFor(actor.get(), item.action, true)) {
                 if (spec.paired.enabled && !runner->ValidPairedTarget(item.target)) continue;
+                if (!spec.paired.enabled) runner->SprintedAtRequest(item.sprinting);  // read by Request below
                 const bool accepted =
                     spec.paired.enabled ? runner->RequestPaired(item.target) : runner->Request(origin);
                 logger::debug("[EventTrigger] action='{}' event='{}' actor={:08X} paired={} accepted={}", spec.id,
@@ -1108,6 +1109,10 @@ bool AnyRunnerOf(RE::Actor* a_actor, F&& a_pred) {
 }
 bool HyperArmorFor(RE::Actor* a_actor) {
     return AnyRunnerOf(a_actor, [](const ActionRunner& r) { return r.IFrameActive() || r.HyperArmorActive(); });
+}
+bool StartedSprintingFor(RE::Actor* a_actor) {
+    return AnyRunnerOf(a_actor,
+        [](const ActionRunner& r) { return r.GetState() != ActionRunner::State::kIdle && r.StartedSprinting(); });
 }
 
 void InstallHooks() {

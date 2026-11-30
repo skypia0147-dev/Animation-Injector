@@ -390,7 +390,7 @@ One attack data sets together whether it is a power attack (the power attack sta
 - A power attack (one with a type above) does damage x2 and stagger 1. Except: `attackPowerStartDualWield` damage x1.5 and stamina x0.5, the unarmed forward power attacks stagger 0.5, `attackPowerStartH2HCombo` damage x1.
 - A normal attack does damage x1 and stagger 0. Only `attackStart` has a strike angle of 50 degrees (the others 35), so without Precision it hits a little wider.
 - Forward and sprint are the same Forward type. Critical Charge and Great Critical Charge also need **the engine to see the actor sprinting at the hit** (`IsSprinting`). They read the sprint state, not the name: sprint data without sprinting gets neither.
-- For now the engine turns the sprint state off as soon as an Animation Injector action plays (0.004 s after a sprint power attack action started), so a sprint power attack played by an action gets neither of the two.
+- The engine turns the sprint state off as soon as an action plays, so the runtime counts **an action started while sprinting** (the actor sprinted when the engine sent its start event, or when its key went down) as sprinting while its hits are calculated, and only then (1.1.0). Movement, stamina and the graph never see it. The action a transition goes to from it was not started while sprinting.
 - Perk overhaul mods may use other conditions.
 
 ## NPC attack chains

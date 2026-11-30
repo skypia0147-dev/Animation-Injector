@@ -244,6 +244,8 @@ void ActionRunner::SetupPlayback() {
 
 bool ActionRunner::RequestImpl(const RE::BSFixedString* ground, const RE::BSFixedString* air, int origin) {
     auto* p = Owner();
+    // Read once whatever happens below: a refused request does not leave it for a later one.
+    const bool sprintedAtRequest = std::exchange(_sprintedAtRequest, false);
     // A part action plays on its layer, run by PartRunner; this runner stays idle. Transitions go to PartRunner::Link.
     if (Spec().Part())
         return !ground && PartRunner::Start(p, _idx, origin >= 0 && origin != _idx ? "start" : "request");
@@ -264,6 +266,7 @@ bool ActionRunner::RequestImpl(const RE::BSFixedString* ground, const RE::BSFixe
     const auto& enterEvent = airRoute ? spec.clips[variant].airEnterEvent : spec.clips[variant].enterEvent;
     if (!AnimData::Registered()) AnimData::TryRegister("Request");
     _interrupted = false;
+    _startedSprinting = sprintedAtRequest || (p->AsActorState() && p->AsActorState()->IsSprinting());
     _requestOrigin = origin >= 0 ? origin : _idx;
     _variant = variant;
     _elapsed = 0.0f;
@@ -543,6 +546,7 @@ void ActionRunner::Adopt(int a_variant) {
     _seenTags.clear();
     ResetPlaybackFlags();
     _postCancelTimer = 0.0f;
+    _startedSprinting = p->AsActorState() && p->AsActorState()->IsSprinting();
     _state = State::kActive;
     if (Signals::SignalOf(_idx) >= 0) Signals::Touch(p);
     auto* controller = p->GetCharController();
@@ -1530,6 +1534,7 @@ void ActionRunner::Finish() {
 
 void ActionRunner::ResetOnLoad() {
     ++_playbackSerial;
+    _startedSprinting = false;
     _rotationAdopted = false;
     _normalExitMovementAccepted = false;
     _recoveryMovement = false;

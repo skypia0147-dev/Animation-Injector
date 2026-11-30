@@ -77,6 +77,11 @@ public:
     static void ResetPlayerSteer();
 
     bool IFrameActive() const noexcept { return _iframeOn; }
+    // The actor was sprinting when this run started (runtime/SprintHit.h).
+    bool StartedSprinting() const noexcept { return _startedSprinting; }
+    // The next Request comes from an event the engine sent while the actor sprinted: its sprint state may be off by
+    // the time the request runs (a held sprint attack's power attack comes 0.3 s in, as the engine stops the sprint).
+    void SprintedAtRequest(bool sprinted) noexcept { _sprintedAtRequest = sprinted; }
     bool HyperArmorActive() const noexcept { return _hyperOn; }
     State GetState() const noexcept { return _state; }
     bool IsActive() const noexcept { return _state == State::kActive; }
@@ -102,6 +107,8 @@ private:
     bool RequestImpl(
         const RE::BSFixedString* ground = nullptr, const RE::BSFixedString* air = nullptr, int origin = -1);
     int _requestOrigin = -1;
+    bool _startedSprinting = false;   // the actor sprinted as this run started (SprintHit)
+    bool _sprintedAtRequest = false;  // SprintedAtRequest, read once by the next request
     void SetupPlayback();
     std::atomic_uint64_t _playbackSerial{0};
     bool _normalExitMovementAccepted = false;
