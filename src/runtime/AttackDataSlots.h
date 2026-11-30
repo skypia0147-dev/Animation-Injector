@@ -41,6 +41,13 @@ struct AttackDataSlots {
         event = T{};
         return Write();
     }
+    // The engine wrote an attack event's data, and the event was kept from the vanilla graph (one of ours takes it):
+    // that attack never plays, so ours goes back (11-30: a held sprint light attack's attackPowerStartForward, kept
+    // for the action's power window, made its light hit a power attack).
+    std::optional<T> KeepOurs(const T& current) const {
+        if (!holding || current == written) return std::nullopt;
+        return written;
+    }
     // The event's data is what the engine has now.
     bool EventInEffect(const T& current) const { return holding && event && current == written; }
     // Nothing of ours is left: the entry can go.

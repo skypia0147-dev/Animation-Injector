@@ -87,6 +87,19 @@ int main() {
         check(write(s.SetAction(engine, 1, 10)) && engine == 10, "set again after a replacement");
         check(write(s.ClearAction(engine, 1)) && engine == 30, "the replacement is what comes back");
     }
+    {
+        // An attack event kept from the vanilla graph: the engine's write for it goes, ours stays held.
+        Slots s;
+        engine = 7;
+        write(s.SetAction(engine, 1, 10));
+        engine = 40;
+        check(write(s.KeepOurs(engine)) && engine == 10, "the action's data comes back");
+        check(!write(s.KeepOurs(engine)) && engine == 10, "nothing to do when it is ours");
+        check(write(s.ClearAction(engine, 1)) && engine == 7 && s.Empty(), "and the value from before at its end");
+        Slots none;
+        engine = 40;
+        check(!write(none.KeepOurs(engine)) && engine == 40, "none of ours held: the engine's stays");
+    }
     std::cout << checks << " attack data slot checks passed\n";
     return 0;
 }

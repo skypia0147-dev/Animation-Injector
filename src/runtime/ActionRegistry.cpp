@@ -44,6 +44,7 @@
 #include "runtime/TdmMovement.h"
 #include "runtime/HeldKeys.h"
 #include "runtime/PrecisionRecoil.h"
+#include "runtime/AttackDataLayer.h"
 #include "ui/QteMenu.h"
 #include "core/StartupRecord.h"
 #include <atomic>
@@ -759,6 +760,7 @@ struct
         PairRootRuntime::Sample(a_delta, false);
         // Apply worker-thread clip results first so a finished runner can accept new triggers.
         DrainCallbacks();
+        AttackDataLayer::DrainKept();  // before a queued start sets its own
         DrainTriggers(a_delta);
         NpcDecision::Update(a_delta);  // combat starts (1.1.0): queued for the next drain
         ExitBlendHooks::Drain();

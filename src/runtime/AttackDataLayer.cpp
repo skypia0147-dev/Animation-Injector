@@ -1,11 +1,15 @@
 #include "runtime/AttackDataLayer.h"
 #include "runtime/AttackDataSlots.h"
+#include <mutex>
 #include <unordered_map>
+#include <vector>
 
 namespace AnimationInjector::AttackDataLayer {
 namespace {
 using Data = RE::NiPointer<RE::BGSAttackData>;
 std::unordered_map<RE::FormID, AttackDataSlots<Data>> entries;
+std::mutex keptLock;
+std::vector<RE::FormID> kept;  // NoteKept, drained on the main thread
 
 RE::HighProcessData* HighOf(RE::Actor* actor) {
     auto* process = actor ? actor->GetActorRuntimeData().currentProcess : nullptr;
@@ -72,6 +76,25 @@ bool SetEvent(RE::Actor* actor, const std::string& name, const char* who) {
         [&](AttackDataSlots<Data>& slots, const Data& current) { return slots.SetEvent(current, Data(data)); });
     return true;
 }
+void NoteKept(RE::Actor* actor) {
+    if (!actor) return;
+    std::scoped_lock lock(keptLock);
+    kept.push_back(actor->GetFormID());
+}
+void DrainKept() {
+    std::vector<RE::FormID> ids;
+    {
+        std::scoped_lock lock(keptLock);
+        ids.swap(kept);
+    }
+    for (const auto id : ids) {
+        if (!entries.contains(id)) continue;  // none of ours held
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+        if (!actor || !actor->Is3DLoaded()) continue;
+        Apply(actor, false, "kept event",
+            [](AttackDataSlots<Data>& slots, const Data& current) { return slots.KeepOurs(current); });
+    }
+}
 void ClearEvent(RE::Actor* actor) {
     Apply(actor, false, "event ended",
         [&](AttackDataSlots<Data>& slots, const Data& current) { return slots.ClearEvent(current); });
@@ -82,5 +105,9 @@ bool EventInEffect(RE::Actor* actor) {
     return high && found != entries.end() && found->second.EventInEffect(high->attackData);
 }
 
-void Reset() { entries.clear(); }
+void Reset() {
+    entries.clear();
+    std::scoped_lock lock(keptLock);
+    kept.clear();
+}
 }

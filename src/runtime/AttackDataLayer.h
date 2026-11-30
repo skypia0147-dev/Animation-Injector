@@ -20,6 +20,11 @@ void ClearAction(RE::Actor* actor, int owner);
 // An event function names the race's attack data `name`. False when the actor has no such attack data.
 bool SetEvent(RE::Actor* actor, const std::string& name, const char* who);
 void ClearEvent(RE::Actor* actor);
+// An attack event of the actor was kept from the vanilla graph: the attack data the engine wrote for it goes, ours
+// comes back (nothing when none of ours is held). The engine writes it after the event returns (11-30), so the actor
+// is noted (any thread) and DrainKept puts ours back on the next update (main thread), before the attack can hit.
+void NoteKept(RE::Actor* actor);
+void DrainKept();
 // The event's attack data is still what the engine has (false once the engine replaced it: its hold is over).
 bool EventInEffect(RE::Actor* actor);
 

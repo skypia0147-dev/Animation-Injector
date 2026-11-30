@@ -9,6 +9,7 @@
 #include "runtime/PairFeatures.h"
 #include "runtime/ActionLinks.h"
 #include "runtime/EventSuppression.h"
+#include "runtime/AttackDataLayer.h"
 #include "runtime/EventRegistry.h"
 
 namespace AnimationInjector::PlayerHooks {
@@ -68,6 +69,8 @@ struct Notify {
         // hear it (10-29: a start on blockHitStart that blocked it played nothing, its trigger swallowed with the
         // vanilla block hit).
         if (EventSuppression::Consume(actor, a_event)) {
+            // The vanilla attack of this event never plays: the attack data the engine writes for it goes.
+            AttackDataLayer::NoteKept(actor);
             Actions::CommitEventTrigger(captured);
             ActionLinks::ObserveEvent(actor->GetHandle(), a_event);
             EventRegistry::ObserveSent(actor, a_event);
