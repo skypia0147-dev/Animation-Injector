@@ -28,6 +28,11 @@ Quat Slerp(const Quat& from, const Quat& to, float t);
 Quat SpineLocal(const Quat& parent, const Quat& rest, const Quat& clipParent, const Quat& clipSpine,
     const Quat& outputLocal, float w);
 
+// body="lower" (1.1.1): the spine's local rotation that keeps `belowSpine`, the spine's model-space rotation in the
+// pose the graph below the lower layer generated (the weapon's stance), under the output's spine parent `parent`
+// (NPC COM, now the lower clip's). Blended from the output's own `outputLocal` by `w` (0 .. 1, shortest arc).
+Quat KeepSpine(const Quat& parent, const Quat& belowSpine, const Quat& outputLocal, float w);
+
 // facing="camera" (11-23): the model-space turn that points the upper body where the camera looks. The clip's own
 // front is the model's +Y (the actor's front); `yaw` (about +Z, counterclockwise from above) and `pitch` (up, about
 // the aim's level side axis) are the camera's direction in the model's frame. Its heading part takes the spine

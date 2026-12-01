@@ -42,6 +42,10 @@ Quat SpineLocal(const Quat& parent, const Quat& rest, const Quat& clipParent, co
     return Slerp(outputLocal, Normalize(Mul(Conjugate(p), model)), w);
 }
 
+Quat KeepSpine(const Quat& parent, const Quat& belowSpine, const Quat& outputLocal, float w) {
+    return Slerp(outputLocal, Normalize(Mul(Conjugate(Normalize(parent)), Normalize(belowSpine))), w);
+}
+
 Quat Multiply(const Quat& a, const Quat& b) { return Normalize(Mul(a, b)); }
 
 Quat AimTurn(const Quat& clipSpine, const Quat& spineModel, const Quat& spineRest, float yaw, float pitch) {

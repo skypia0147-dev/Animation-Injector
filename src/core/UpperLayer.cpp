@@ -6,6 +6,7 @@
 #include "core/UpperStabilize.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/GripHold.h"
+#include "runtime/LowerMotion.h"
 
 #include <array>
 #include <atomic>
@@ -24,7 +25,9 @@ using Quat = UpperStabilize::Quat;
 constexpr int kPoseTrack = 2;                 // hkbGeneratorOutput::TRACK_POSE (core/CarryPoseLock)
 constexpr float kBlenderMarker = 1.2345e-7f;  // AI_Layer_Upper's referencePoseWeightThreshold
 constexpr float kMixMarker = 2.3456e-7f;      // AI_Layer_Upper_Mix's
-constexpr std::array<const char*, kBodyLayers> kLayerNames{"Upper", "RightArm", "LeftArm"};
+constexpr float kLowerMarker = 3.4567e-7f;    // AI_Layer_Lower's (1.1.1)
+constexpr std::array<const char*, kBodyLayers> kLayerNames{"Upper", "RightArm", "LeftArm", "Lower"};
+constexpr std::size_t kLowerLayer = 3;  // LayerOf(BodyPart::kLower)
 
 struct RawArr {
     void* data;
@@ -157,6 +160,24 @@ RE::hkReferencedObject* MakeMask(const RE::hkaSkeleton* skeleton, unsigned bit, 
     for (int i = 0; i < n; ++i)
         if (Classify(skeleton->bones._data[i].name.c_str()) & bit) {
             weights[i] = 1.0f;
+            ++count;
+        }
+    NodeFactory::OwnArray(mask->boneWeights, weights, n);
+    return reinterpret_cast<RE::hkReferencedObject*>(mask);
+}
+
+// The lower layer's mask (1.1.1): the bones standing gives the upper layer's clip (g_lowerBones: NPC COM and every bone
+// under it but the spine's branch).
+RE::hkReferencedObject* MakeMaskOf(const RE::hkaSkeleton* skeleton, const std::vector<int>& bones, int& count) {
+    const int n = skeleton->bones._size;
+    auto* mask = static_cast<BoneWeightArrayLayout*>(NodeFactory::AllocZero(sizeof(BoneWeightArrayLayout)));
+    NodeFactory::InitRefObj(mask, RE::VTABLE_hkbBoneWeightArray);
+    NodeFactory::EmptyArray(reinterpret_cast<RE::hkbBindable*>(mask)->cachedBindables);
+    auto* weights = static_cast<float*>(NodeFactory::AllocZero(sizeof(float) * static_cast<std::size_t>(n)));
+    count = 0;
+    for (const int b : bones)
+        if (b >= 0 && b < n && weights[b] == 0.0f) {
+            weights[b] = 1.0f;
             ++count;
         }
     NodeFactory::OwnArray(mask->boneWeights, weights, n);
@@ -372,6 +393,29 @@ struct Kept {
 };
 thread_local Kept t_kept;
 
+// body="lower" (1.1.1), at AI_Layer_Lower's exit: the masked bones (COM, pelvis, legs) are the clip's by w; the spine
+// is turned back to the model-space rotation the graph below gave it (the weapon's stance), and the turn between the
+// clip's pelvis and that chest is spread over the waist's three joints. Every bone above the spine is the graph's own.
+void KeepUpperBody(const PoseTrackReader::Output** children, PoseTrackReader::Output& output, float parameter) {
+    const float w = std::clamp(parameter / (1.0f - kBelowFloor), 0.0f, 1.0f);
+    const auto* below = children ? children[0] : nullptr;
+    if (!(w > 0.0f) || !below || g_spine < 0 || g_pelvis < 0) return;
+    Quat belowSpine, parent, local;
+    if (!ChainRotation(*below, g_spineChain, belowSpine) || !ChainRotation(output, g_parentChain, parent) ||
+        !ReadRotation(output, g_spine, local))
+        return;
+    WriteRotation(output, g_spine, UpperStabilize::KeepSpine(parent, belowSpine, local, w));
+    std::array<Quat, 3> locals;
+    Quat pelvis;
+    if (!ReadRotation(output, g_pelvis, pelvis) || !ReadRotation(output, g_spine, locals[0]) ||
+        !ReadRotation(output, g_spine1, locals[1]) || !ReadRotation(output, g_spine2, locals[2]))
+        return;
+    const auto spread = UpperStabilize::SpreadWaist(parent, pelvis, locals, g_waistRests, w);
+    WriteRotation(output, g_spine, spread[0]);
+    WriteRotation(output, g_spine1, spread[1]);
+    WriteRotation(output, g_spine2, spread[2]);
+}
+
 struct BlenderGenerate {
     static void thunk(RE::hkbNode* node, const RE::hkbContext& context, const PoseTrackReader::Output** children,
         PoseTrackReader::Output& output, float offset) {
@@ -388,6 +432,10 @@ struct BlenderGenerate {
                     spine, {-g_spineRest[0], -g_spineRest[1], -g_spineRest[2], g_spineRest[3]}));
                 NoteTurn(context.character, 2.0f * std::atan2(twist[2], twist[3]) * 57.29578f);
             }
+            return;
+        }
+        if (blender->referencePoseWeightThreshold == kLowerMarker) {
+            KeepUpperBody(children, output, blender->blendParameter);
             return;
         }
         if (blender->referencePoseWeightThreshold != kBlenderMarker) return;
@@ -602,9 +650,15 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
     g_clipIndex.assign(static_cast<std::size_t>(count), -1);
     g_durations = std::make_unique<std::atomic<float>[]>(static_cast<std::size_t>(count));
     RE::hkbGenerator* below = target;
-    for (std::size_t layer = 0; layer < kBodyLayers; ++layer) {
+    for (const std::size_t layer : kStackOrder) {
         const auto& actions = byLayer[layer];
         if (actions.empty()) continue;
+        // The lower body keeps the spine from below: without the spine chain it has nothing to keep it by.
+        if (layer == kLowerLayer && (g_spine < 0 || g_pelvis < 0 || g_lowerBones.empty())) {
+            logger::warn("[UpperLayer] Lower: no NPC Spine with NPC Pelvis beside it under NPC COM; body=\"lower\" "
+                         "actions do not start");
+            continue;
+        }
         const int w = AddVariable(master, kWeightVariable + std::to_string(layer), false);
         const int mixVar = AddVariable(master, kMixVariable + std::to_string(layer), false);
         const int clipVar = AddVariable(master, kClipVariable + std::to_string(layer), true);
@@ -615,7 +669,12 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
             continue;
         }
         int masked = 0;
-        auto* mask = MakeMask(skeleton, layer == 0 ? kUpperBit : layer == 1 ? kRightBit : kLeftBit, masked);
+        auto* mask = layer == kLowerLayer ? MakeMaskOf(skeleton, g_lowerBones, masked)
+                                          : MakeMask(skeleton,
+                                                layer == 0   ? kUpperBit
+                                                : layer == 1 ? kRightBit
+                                                             : kLeftBit,
+                                                masked);
         // The clips, in the selectors' order: one copy for each slot.
         std::array<std::vector<RE::hkbGenerator*>, 2> clips;
         for (const int a : actions) {
@@ -693,12 +752,15 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
         auto* mix = makeBlender(std::string("AI_Layer_") + kLayerNames[layer] + "_Mix", stabilized ? kMixMarker : 0.0f,
             mixVar, makeSelector(0, clipVar), 0.0f, makeSelector(1, clipBVar), 0.0f, nullptr);
         // The layer: what is below at 0, the slots at 1.
-        below = makeBlender(std::string("AI_Layer_") + kLayerNames[layer], stabilized ? kBlenderMarker : 0.0f, w, below,
-            1.0f, mix, 0.0f, mask);
+        const float marker = stabilized ? kBlenderMarker : layer == kLowerLayer ? kLowerMarker : 0.0f;
+        below = makeBlender(std::string("AI_Layer_") + kLayerNames[layer], marker, w, below, 1.0f, mix, 0.0f, mask);
         g_layerReady[layer] = true;
         ++summary.layers;
         logger::info("[UpperLayer] {}: {} clips in two slots, {} of {} bones masked{}", kLayerNames[layer],
-            clips[0].size(), masked, skeleton->bones._size, stabilized ? ", stabilized at NPC Spine [Spn0]" : "");
+            clips[0].size(), masked, skeleton->bones._size,
+            stabilized             ? ", stabilized at NPC Spine [Spn0]"
+            : layer == kLowerLayer ? ", the spine kept from below"
+                                   : "");
     }
     if (below != target) {
         if (under.refs.empty()) {
@@ -777,15 +839,19 @@ float ClipDuration(int action) {
     if (!g_ready.load() || action < 0 || action >= static_cast<int>(g_clipIndex.size())) return 0.0f;
     return g_durations[static_cast<std::size_t>(action)].load(std::memory_order_relaxed);
 }
-void OnClipActivated(const RE::hkbClipGenerator* clip, float duration) {
+void OnClipActivated(const RE::hkbClipGenerator* clip, const RE::hkaAnimation* animation) {
+    const float duration = animation ? animation->duration : 0.0f;
     if (!g_ready.load() || !clip || !(duration > 0.0f)) return;
     const char* name = clip->name.c_str();
     const std::size_t n = name ? std::strlen(name) : 0;
     if (n < 8 || _strnicmp(name, "AI_", 3) != 0 ||
         (_stricmp(name + n - 5, "_Part") != 0 && _stricmp(name + n - 6, "_PartB") != 0))
         return;
-    if (const auto it = g_clipAction.find(Lower(name)); it != g_clipAction.end())
+    if (const auto it = g_clipAction.find(Lower(name)); it != g_clipAction.end()) {
         g_durations[static_cast<std::size_t>(it->second)].store(duration, std::memory_order_relaxed);
+        // A lower clip's motion and events (runtime/LowerMotion.h).
+        if (Actions::Spec(it->second).body == BodyPart::kLower) LowerMotion::NoteClip(it->second, animation);
+    }
 }
 
 void Install() {

@@ -4,6 +4,7 @@
 #include "runtime/ActionRegistry.h"
 #include "runtime/ActionRunner.h"
 #include "runtime/PairFeatures.h"
+#include "runtime/LowerMotion.h"
 #include "RE/M/MotionDataContainer.h"
 #include <xbyak/xbyak.h>
 
@@ -23,8 +24,9 @@ bool Ours(const RE::BSFixedString* a_clip, RE::Character* a_character, int& a_ac
     return Actions::FindClip(a_clip->c_str(), a_action, a_variant);
 }
 
+// `a_end`: the call for the frame's end (the second of a clip's two; 11-30 log: start time, then end time).
 void ProcessTranslation(RE::MotionDataContainer* a_container, float a_motionTime, RE::NiPoint3& a_translation,
-    const RE::BSFixedString* a_clipName, RE::Character* a_character, ChainTransFn a_chain) {
+    const RE::BSFixedString* a_clipName, RE::Character* a_character, ChainTransFn a_chain, bool a_end) {
     int action = -1, variant = -1;
     // Motion data is processed on animation worker threads; hold the runner for the read.
     std::shared_ptr<ActionRunner> runner;
@@ -34,6 +36,8 @@ void ProcessTranslation(RE::MotionDataContainer* a_container, float a_motionTime
         // A single action's clip moves by its HKX: the next in the chain (AMR reads the annotations).
     }
     if (a_chain) a_chain(&a_container->translationDataPtr, a_motionTime, a_translation, a_clipName, a_character);
+    // A lower action moves the actor by its own clip (runtime/LowerMotion.h).
+    if (a_character) LowerMotion::Translation(a_character->GetFormID(), a_end, a_translation);
     if (runner) {
         runner->SteerMotion(a_motionTime, a_translation);
         runner->TraceMotionOutput(a_motionTime, a_translation);
@@ -41,23 +45,24 @@ void ProcessTranslation(RE::MotionDataContainer* a_container, float a_motionTime
 }
 
 void ProcessRotation(RE::MotionDataContainer* a_container, float a_motionTime, RE::NiQuaternion& a_rotation,
-    const RE::BSFixedString* a_clipName, RE::Character* a_character, ChainRotFn a_chain) {
+    const RE::BSFixedString* a_clipName, RE::Character* a_character, ChainRotFn a_chain, bool a_end) {
     int action = -1, variant = -1;
     if (Ours(a_clipName, a_character, action, variant) &&
         PairFeatures::Rotation(a_character->GetHandle(), action, a_motionTime, a_rotation))
         return;
     if (a_chain)
         a_chain(reinterpret_cast<std::uintptr_t*>(a_container), a_motionTime, a_rotation, a_clipName, a_character);
+    if (a_character) LowerMotion::Rotation(a_character->GetFormID(), a_end, a_rotation);
 }
 template<int Slot>
 void ProcessTranslationAt(RE::MotionDataContainer* a_container, float a_motionTime, RE::NiPoint3& a_translation,
     const RE::BSFixedString* a_clipName, RE::Character* a_character) {
-    ProcessTranslation(a_container, a_motionTime, a_translation, a_clipName, a_character, _chainTrans[Slot]);
+    ProcessTranslation(a_container, a_motionTime, a_translation, a_clipName, a_character, _chainTrans[Slot], Slot == 1);
 }
 template<int Slot>
 void ProcessRotationAt(RE::MotionDataContainer* a_container, float a_motionTime, RE::NiQuaternion& a_rotation,
     const RE::BSFixedString* a_clipName, RE::Character* a_character) {
-    ProcessRotation(a_container, a_motionTime, a_rotation, a_clipName, a_character, _chainRot[Slot]);
+    ProcessRotation(a_container, a_motionTime, a_rotation, a_clipName, a_character, _chainRot[Slot], Slot == 1);
 }
 // Target of the rel32 call at a verified call site.
 std::uintptr_t CallTarget(std::uintptr_t site) { return site + 5 + *reinterpret_cast<const std::int32_t*>(site + 1); }

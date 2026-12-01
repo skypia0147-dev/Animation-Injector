@@ -9,6 +9,7 @@
 #include "runtime/EventHistory.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/ClipPresence.h"
+#include "runtime/LowerMotion.h"
 #include "runtime/PartRunner.h"
 #include "runtime/Signals.h"
 #include "runtime/InputVariables.h"
@@ -728,6 +729,9 @@ struct AnimEventHook {
                 // Payload Interpreter's native commands, when it is not installed (runtime/PayloadCommands.h).
                 static const RE::BSFixedString payloadEvent(PayloadCommands::kEvent.data());
                 if (a_ev->tag == payloadEvent) PayloadCommands::Observe(actor, a_ev->payload);
+                // The locomotion's footsteps under a lower action's legs (runtime/LowerMotion.h).
+                if (a_ev->tag.c_str() && LowerMotion::DropsFootEvent(actor->GetFormID(), a_ev->tag.c_str()))
+                    return RE::BSEventNotifyControl::kContinue;
             }
         }
         return func(a_sink, a_ev, a_src);

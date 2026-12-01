@@ -5,15 +5,19 @@
 #include "runtime/EventEffects.h"
 #include "runtime/HeldKeys.h"
 #include "runtime/InputSink.h"
+#include "runtime/LowerMotion.h"
 #include "runtime/PairedSession.h"
 #include "runtime/Signals.h"
 
 #include <array>
+#include <limits>
+#include <numbers>
 #include <unordered_map>
 
 namespace AnimationInjector::PartRunner {
 namespace {
 constexpr float kDefaultBlend = 0.3f;
+constexpr std::size_t kLowerLayer = 3;  // LayerOf(BodyPart::kLower)
 constexpr float kDefaultExitBefore = 0.05f;
 // An end or release transition was asked for (ActionLinks::ReachedEnd / ForceRelease said one waits) but the action
 // still plays this long after: its window never opened. It blends out as it would have.
@@ -43,6 +47,12 @@ struct Layer {
     float elapsed = 0.0f;
     float blendIn = kDefaultBlend, blendOut = kDefaultBlend;
     bool endAsked = false, releaseAsked = false;
+    // A lower action's Rotate window (12-01): bAllowRotation held on, and the value before it to hand back.
+    bool rotateOn = false, rotateBefore = false;
+    // A lower action's movement carried over (runtime/LowerMotion.h): the actor's velocity in its own frame, taken on
+    // the action's first frame.
+    bool carried = false;
+    RE::NiPoint3 carry;
     float askedAt = 0.0f;
     std::vector<bool> timedFired;
 };
@@ -55,6 +65,7 @@ struct Entry {
     float stanceWritten = 0.0f;                // kStanceVariable as last written (<Stance>)
     float stanceLogged = 0.0f;
     float aimLogged = 0.0f;
+    bool drove = false;  // a lower action turned bAnimationDriven on (given back when it is gone)
     std::array<Layer, kBodyLayers> layers;
     std::unordered_map<int, float> cooldowns;  // action -> seconds left
 };
@@ -70,7 +81,7 @@ using Names = std::array<RE::BSFixedString, kBodyLayers>;
 Names MakeNames(const char* base) {
     const std::string b(base);
     return {RE::BSFixedString{(b + "0").c_str()}, RE::BSFixedString{(b + "1").c_str()},
-        RE::BSFixedString{(b + "2").c_str()}};
+        RE::BSFixedString{(b + "2").c_str()}, RE::BSFixedString{(b + "3").c_str()}};
 }
 const RE::BSFixedString& WeightName(std::size_t layer) {
     static const Names names = MakeNames(UpperLayer::kWeightVariable);
@@ -107,12 +118,14 @@ void WriteStand(RE::Actor* actor, Entry& e) {
     e.standWritten = e.stand;
 }
 // The upper layer's standing amount: 1 at a stand, 0 from kStandSpeed and while sneaking (the clip's legs would
-// stand the crouch up), no faster than kStandBlend for the whole way.
+// stand the crouch up), no faster than kStandBlend for the whole way. 0 while a lower action plays (1.1.1): its clip
+// has the legs.
 void UpdateStand(RE::Actor* actor, Entry& e, float delta) {
     static const RE::BSFixedString speedName{"Speed"};
     const auto& l = e.layers[0];
+    const auto& lower = e.layers[kLowerLayer];
     float target = 0.0f;
-    if (l.phase != Phase::kIdle || l.w > 0.0f) {
+    if ((l.phase != Phase::kIdle || l.w > 0.0f) && lower.phase == Phase::kIdle && lower.w <= 0.0f) {
         float speed = 0.0f;
         actor->GetGraphVariableFloat(speedName, speed);
         target = actor->IsSneaking() ? 0.0f : std::clamp(1.0f - speed / kStandSpeed, 0.0f, 1.0f);
@@ -269,6 +282,7 @@ void Arm(Layer& l, int action) {
     l.blendIn = spec.enterBlend >= 0.0f ? std::max(spec.enterBlend, 0.0f) : kDefaultBlend;
     l.blendOut = spec.exitBlend >= 0.0f ? std::max(spec.exitBlend, 0.0f) : kDefaultBlend;
     l.endAsked = l.releaseAsked = false;
+    l.carried = false;
     l.askedAt = 0.0f;
     l.timedFired.assign(spec.pairFeatures.timed.size(), false);
 }
@@ -317,14 +331,44 @@ void Handover(RE::Actor* actor, Entry& e, std::size_t layer, int action, const c
         spec.loop.enabled ? ", loop" : "");
 }
 
+// A lower action's Rotate window (12-01): while a lower action drives the movement (bAnimationDriven) the engine
+// locks the turn as in a full-body action, with bAllowRotation false (measured 12-01: false all through a turn). On,
+// it is held true (a graph modifier writing it false is overruled, as a full-body window does); off, the value from
+// before goes back. Left true while walking it would hold the walk input (reference: bAllowRotation blocks walk), so
+// every way out hands it back: the window's end, the blend-out's start and an end at once.
+void SetLowerRotate(RE::Actor* actor, Layer& l, bool on) {
+    static const RE::BSFixedString name{"bAllowRotation"};
+    if (!actor) {
+        l.rotateOn = false;
+        return;
+    }
+    if (on) {
+        bool now = false;
+        const bool readable = actor->GetGraphVariableBool(name, now);
+        if (!l.rotateOn) {
+            l.rotateBefore = readable && now;
+            logger::debug(
+                "[Part] {:08X} lower Rotate on at {:.2f}s (before {})", actor->GetFormID(), l.elapsed, l.rotateBefore);
+        }
+        if (!readable || !now) actor->SetGraphVariableBool(name, true);
+        l.rotateOn = true;
+    } else if (l.rotateOn) {
+        actor->SetGraphVariableBool(name, l.rotateBefore);
+        l.rotateOn = false;
+        logger::debug("[Part] {:08X} lower Rotate off at {:.2f}s", actor->GetFormID(), l.elapsed);
+    }
+}
+
 void BeginOut(Entry& e, Layer& l, const char* why, RE::Actor* actor) {
     if (!Active(l)) return;
+    SetLowerRotate(actor, l, false);
     Leave(e, l);
     l.phase = Phase::kOut;
     l.queued = -1;
     logger::info("[Part] {:08X} '{}' ends: {} (w {:.2f})", actor ? actor->GetFormID() : 0,
         l.action >= 0 ? Actions::Spec(l.action).id : "?", why, l.w);
 }
+void GiveBackDriven(RE::Actor* actor, Entry& e);
 void EndAtOnce(RE::Actor* actor, Entry& e, const char* why) {
     for (std::size_t i = 0; i < kBodyLayers; ++i) {
         auto& l = e.layers[i];
@@ -332,6 +376,11 @@ void EndAtOnce(RE::Actor* actor, Entry& e, const char* why) {
         logger::info("[Part] {:08X} '{}' ends at once: {}", actor ? actor->GetFormID() : 0,
             l.action >= 0 ? Actions::Spec(l.action).id : "?", why);
         if (Active(l)) Leave(e, l);
+        SetLowerRotate(actor, l, false);
+        if (i == kLowerLayer && actor) {
+            LowerMotion::Clear(actor->GetFormID());
+            GiveBackDriven(actor, e);
+        }
         const int slot = l.slot;
         l = Layer{};
         l.slot = slot;
@@ -378,6 +427,7 @@ bool Allowed(RE::Actor* actor, int action, int leaving, bool again) {
         return deny("its layer is not in the graph");
     const bool player = actor->IsPlayerRef();
     if (FirstPerson(actor, player)) return deny("first person");
+    if (spec.body == BodyPart::kLower && actor->IsSneaking()) return deny("sneaking (a lower action's legs stand)");
     if (const char* why = Blocked(actor, leaving)) return deny(why);
     if (!player)
         if (auto* state = actor->AsActorState(); state && state->IsSprinting()) return deny("an NPC sprinting");
@@ -414,6 +464,52 @@ void Place(RE::Actor* actor, Entry& e, int action, const char* why) {
         l.queued = action;
         logger::info("[Part] {:08X} '{}' waits for its layer's crossing", actor->GetFormID(), Actions::Spec(action).id);
     }
+}
+
+// The bAnimationDriven a lower action turned on goes back off, unless what took over from it drives the actor now: a
+// full-body action of ours or an attack (an interruption that came while the lower action blended out).
+void GiveBackDriven(RE::Actor* actor, Entry& e) {
+    if (!std::exchange(e.drove, false)) return;
+    const auto* state = actor->AsActorState();
+    if (Actions::BusyActive(actor) || (state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone)) {
+        logger::debug("[Part] {:08X} bAnimationDriven left on: another action drives the actor", actor->GetFormID());
+        return;
+    }
+    static const RE::BSFixedString driven{"bAnimationDriven"};
+    actor->SetGraphVariableBool(driven, false);
+}
+
+// A lower action's movement (runtime/LowerMotion.h): the engine runs the root motion of the clips it plays only
+// while bAnimationDriven is on (11-30: off, a running player moves by the keys' velocity and no motion is computed),
+// so it is on while the lower action comes in and plays and given back (only if this turned it on) as it starts to
+// leave: the keys move the actor again while its pose blends out, as a full-body action's exit turns it off at once
+// (11-30 user report: weighted by the blend-out, the actor stopped on the held last pose before it moved again).
+void DriveLower(RE::Actor* actor, Entry& e, float delta) {
+    static const RE::BSFixedString driven{"bAnimationDriven"};
+    auto& l = e.layers[kLowerLayer];
+    if (l.w > 0.0f && l.action >= 0 && Active(l)) {
+        if (!l.carried) {
+            // The graph's own Speed and Direction (0 forward, 0.25 right, 0.5 back): they follow the actor's movement
+            // frame by frame. The character controller's velocity lagged it (12-01: 92 read while it ran at 339, just
+            // after speeding up again, and the actor stopped dead on the action's first frame).
+            static const RE::BSFixedString speedName{"Speed"}, directionName{"Direction"};
+            float speed = 0.0f, direction = 0.0f;
+            actor->GetGraphVariableFloat(speedName, speed);
+            actor->GetGraphVariableFloat(directionName, direction);
+            const float a = direction * 2.0f * std::numbers::pi_v<float>;
+            l.carry = {speed * std::sin(a), speed * std::cos(a), 0.0f};
+            l.carried = true;
+            logger::debug("[Part] {:08X} lower '{}' carries ({:.0f}, {:.0f})/s", actor->GetFormID(),
+                Actions::Spec(l.action).id, l.carry.x, l.carry.y);
+        }
+        LowerMotion::Set(actor->GetFormID(), l.action, l.elapsed, l.elapsed - delta, l.w, l.carry);
+        bool on = false;
+        if (!e.drove && actor->GetGraphVariableBool(driven, on) && !on && actor->SetGraphVariableBool(driven, true))
+            e.drove = true;
+        return;
+    }
+    LowerMotion::Clear(actor->GetFormID());
+    GiveBackDriven(actor, e);
 }
 
 // The time its transitions read: a loop's counts each cycle (ActionRunner's, moving charge 10-30).
@@ -532,6 +628,24 @@ void Update(float delta) {
                 if (l.phase != Phase::kIn && l.phase != Phase::kPlay) break;  // a <Do at> ended it
                 float duration = UpperLayer::ClipDuration(l.action);
                 ActionLinks::ObserveTime(e.handle, l.action, ClipTime(spec, l, duration), duration);
+                if (spec.body == BodyPart::kLower && spec.rotate.enabled) {
+                    const auto& r = spec.rotate;
+                    const float off =
+                        r.offAt < 0.0f ? std::numeric_limits<float>::infinity()
+                        : r.offRel     ? (duration > 0.0f ? duration - r.offAt : std::numeric_limits<float>::infinity())
+                                       : r.offAt;
+                    SetLowerRotate(actor, l, r.onAt >= 0.0f && l.elapsed >= r.onAt && l.elapsed < off);
+                }
+                // A lower action's move cancel (12-01): from its clip time a movement key, held or pressed, starts the
+                // blend-out, and the keys move the player again at once (DriveLower).
+                if (spec.body == BodyPart::kLower && spec.recovery.enabled && e.player && !l.endAsked &&
+                    spec.recovery.at >= 0.0f && l.elapsed >= spec.recovery.at && InputSink::Get()->AnyMoveInput()) {
+                    l.endAsked = true;
+                    l.askedAt = l.elapsed;
+                    if (spec.recovery.blend >= 0.0f) l.blendOut = spec.recovery.blend;
+                    BeginOut(e, l, "movement key (MoveCancel)", actor);
+                    break;
+                }
                 if (spec.loop.enabled) {
                     // maxHold counts from the press of the key that started the charge while it is down (a charge's
                     // start and hold keep one clock), else from this action's start; it counts as the key's release.
@@ -554,7 +668,11 @@ void Update(float delta) {
                 if (duration > 0.0f && !l.endAsked) {
                     const float exitAt =
                         duration - (spec.exitTriggerBeforeEnd >= 0.0f ? spec.exitTriggerBeforeEnd : kDefaultExitBefore);
-                    if (l.elapsed >= exitAt - l.blendOut) {
+                    // A lower action leaves as a full-body action does (it takes the legs and the movement as one
+                    // does, 11-30 user report: the turn's pose was gone before it showed): it starts blending out at
+                    // its Exit time, the clip holding its last pose. The other parts are gone by then.
+                    const float lead = spec.body == BodyPart::kLower ? 0.0f : l.blendOut;
+                    if (l.elapsed >= exitAt - lead) {
                         l.endAsked = true;
                         l.askedAt = l.elapsed;
                         if (!ActionLinks::ReachedEnd(e.handle, l.action)) BeginOut(e, l, "its end", actor);
@@ -582,6 +700,7 @@ void Update(float delta) {
             }
             WriteWeight(actor, i, l);
         }
+        DriveLower(actor, e, delta);
         UpdateStand(actor, e, delta);
         UpdateAim(actor, e, delta);
         UpdateStance(actor, e, delta);
@@ -601,6 +720,7 @@ void Reset() {
         EndAtOnce(actor && actor->Is3DLoaded() ? actor.get() : nullptr, e, "load");
     }
     g_entries.clear();
+    LowerMotion::Reset();
     UpperLayer::ClearStand();
     g_sprintGate.store(false);
 }

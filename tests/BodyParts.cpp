@@ -46,9 +46,10 @@ std::string Part(const std::string& attrs, const std::string& children = {}) {
 
 int main() {
     try {
-        // The three parts, read; no body is the whole body.
-        for (const auto& [text, part] : std::initializer_list<std::pair<const char*, BodyPart>>{
-                 {"upper", BodyPart::kUpper}, {"rightArm", BodyPart::kRightArm}, {"leftArm", BodyPart::kLeftArm}}) {
+        // The four parts, read; no body is the whole body.
+        for (const auto& [text, part] :
+            std::initializer_list<std::pair<const char*, BodyPart>>{{"upper", BodyPart::kUpper},
+                {"rightArm", BodyPart::kRightArm}, {"leftArm", BodyPart::kLeftArm}, {"lower", BodyPart::kLower}}) {
             const auto p = Parse(Part(std::string("body='") + text + "'"));
             Check(p.ok, p.error.c_str());
             const auto* a = p.Find("Drink");
@@ -60,8 +61,40 @@ int main() {
             Check(p.ok && p.Find("Drink") && !p.Find("Drink")->Part(), "no body: the whole body");
         }
         Check(LayerOf(BodyPart::kUpper) == 0 && LayerOf(BodyPart::kRightArm) == 1 && LayerOf(BodyPart::kLeftArm) == 2 &&
-                  LayerOf(BodyPart::kWhole) == -1,
-            "layers in stacking order");
+                  LayerOf(BodyPart::kLower) == 3 && LayerOf(BodyPart::kWhole) == -1,
+            "layer indices");
+        // The graph's stacking, bottom first: the lower body under the upper body under the arms (1.1.1).
+        Check(kStackOrder[0] == 3 && kStackOrder[1] == 0 && kStackOrder[2] == 1 && kStackOrder[3] == 2,
+            "stacking: lower, upper, right arm, left arm");
+        Check(!Parse(Part("body='lower' facing='camera'")).ok, "facing is the upper body's only");
+        // A lower action's move cancel (12-01): seconds only; the other parts take none.
+        {
+            const auto p = Parse(Part("body='lower'", "<MoveCancel at='0.7' blend='0.15'/>"));
+            Check(p.ok, p.error.c_str());
+            const auto* a = p.Find("Drink");
+            Check(a && a->recovery.enabled && a->recovery.at > 0.69f && a->recovery.at < 0.71f &&
+                      a->recovery.blend > 0.14f && a->recovery.blend < 0.16f,
+                "a lower move cancel at 0.7, blend 0.15");
+            Check(
+                Rejected(Part("body='lower'", "<MoveCancel at='event:Go'/>"), "in seconds"), "a lower one on an event");
+            Check(Rejected(Part("body='lower'", "<MoveCancel at='end-0.2'/>")), "a lower one from the end");
+            Check(Rejected(Part("body='rightArm'", "<MoveCancel at='0.7'/>"), "only on the lower body"),
+                "an arm's move cancel");
+        }
+        // A lower action's Rotate window (12-01): from and until; the other parts take none, nor locked.
+        {
+            const auto p = Parse(Part("body='lower'", "<Rotate from='0.1' until='end-0.2'/>"));
+            Check(p.ok, p.error.c_str());
+            const auto* a = p.Find("Drink");
+            Check(a && a->rotate.enabled && a->rotate.onAt > 0.09f && a->rotate.onAt < 0.11f && a->rotate.offRel &&
+                      a->rotate.offAt > 0.19f && a->rotate.offAt < 0.21f,
+                "a lower Rotate from 0.1 until end-0.2");
+            const auto whole = Parse(Part("body='lower'", "<Rotate/>"));
+            Check(whole.ok && whole.Find("Drink")->rotate.onAt == 0.0f && whole.Find("Drink")->rotate.offRel,
+                "a lower Rotate over the whole clip");
+            Check(Rejected(Part("body='lower'", "<Rotate locked='true'/>"), "no locked"), "a lower locked Rotate");
+            Check(Rejected(Part("body='upper'", "<Rotate/>"), "only on the lower body"), "an upper Rotate");
+        }
 
         // A loop plays on until it is ended: maxHold only when written, or its default with a release transition.
         {

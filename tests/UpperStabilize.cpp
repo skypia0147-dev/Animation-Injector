@@ -136,6 +136,20 @@ int main() {
             const auto none = SpreadWaist(com, id, locals, rests, 0.0f);
             Check(Same(none[0], locals[0]) && Same(none[1], locals[1]) && Same(none[2], locals[2]), "waist: amount 0");
         }
+        // body="lower" (KeepSpine): the spine keeps the model rotation the graph below gave it, whatever the clip's
+        // COM does under it.
+        {
+            const Quat below = Multiply(Axis(0, 0, 1, 25), Axis(1, 0, 0, 8));  // the stance's chest, model space
+            for (const Quat& com : {id, Axis(0, 0, 1, -70), Multiply(Axis(0, 0, 1, 40), Axis(0, 1, 0, 12))}) {
+                const Quat local = KeepSpine(com, below, Axis(1, 0, 0, 30), 1.0f);
+                Check(Same(Multiply(com, local), below, 1e-3f), "lower: the chest keeps the stance's rotation");
+            }
+            const Quat own = Axis(1, 0, 0, 30);
+            Check(Same(KeepSpine(Axis(0, 0, 1, -70), below, own, 0.0f), own), "lower: w 0 is the output's own");
+            const float whole = Angle(own, KeepSpine(Axis(0, 0, 1, -70), below, own, 1.0f));
+            const float half = Angle(own, KeepSpine(Axis(0, 0, 1, -70), below, own, 0.5f));
+            Check(std::fabs(half - whole * 0.5f) < 0.05f, "lower: w moves part of the way");
+        }
         std::cout << "UpperStabilize: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& e) {

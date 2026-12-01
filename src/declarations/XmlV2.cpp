@@ -1066,7 +1066,7 @@ struct Compiler {
         }
         if (n.attribute("body")) {
             const auto part = ParseBodyPart(get(n, "body"));
-            if (!part) fail(n, "body is one of upper, rightArm, leftArm: " + get(n, "body"));
+            if (!part) fail(n, "body is one of upper, rightArm, leftArm, lower: " + get(n, "body"));
             if (pair) fail(n, "body is for ordinary actions (Action) only");
             if (n.attribute("rig") && PairedRig::FromName(get(n, "rig")) != PairedRig::Kind::kCharacter)
                 fail(n, "body is for character actions only");
@@ -1075,10 +1075,24 @@ struct Compiler {
                 fail(n, "A part action (body) plays in third person (view=\"third\") only");
             for (const char* attr : {"otherView", "air", "attack", "block"})
                 if (n.attribute(attr)) fail(n, std::string("A part action (body) takes no ") + attr + " is not used");
-            for (const char* child :
-                {"Rotate", "IFrame", "HyperArmor", "TimeScale", "Cost", "MoveCancel", "QTE", "Camera", "CarryRelease"})
+            for (const char* child : {"IFrame", "HyperArmor", "TimeScale", "Cost", "QTE", "Camera", "CarryRelease"})
                 if (auto c = n.child(child))
                     fail(c, std::string("A part action (body) takes no <") + child + "> is not used");
+            // A lower action takes the movement (12-01 user requests: a turn's long settle cut by the movement keys,
+            // and the turn turnable), so it alone takes a move cancel, at a clip time, and a Rotate window (the engine
+            // locks the turn while it drives the movement, as in a full-body action; runtime/PartRunner.cpp).
+            if (auto c = n.child("MoveCancel")) {
+                if (*part != BodyPart::kLower)
+                    fail(c, "A part action (body) takes <MoveCancel> only on the lower body (body=\"lower\")");
+                else if (std::string_view(c.attribute("at").value()).starts_with("event:"))
+                    fail(c, "A lower action's <MoveCancel> takes at in seconds from the clip's start (at=\"0.7\")");
+            }
+            if (auto c = n.child("Rotate")) {
+                if (*part != BodyPart::kLower)
+                    fail(c, "A part action (body) takes <Rotate> only on the lower body (body=\"lower\")");
+                else if (c.attribute("locked"))
+                    fail(c, "A lower action's <Rotate> takes from and until (no locked)");
+            }
             // Its transitions are a full-body action's (charge 11-20: start, hold and release each on its own part),
             // but it plays while moving: a movement key's press is not a transition of it.
             for (auto t : n.children("Transition")) {

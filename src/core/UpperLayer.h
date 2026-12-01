@@ -7,7 +7,7 @@
 //
 // Graph pass (GraphInjector's symbol pass, third-person character project, after the actions and the locomotion):
 // RootBehaviorGraph, the state machine of every ordinary state (standing, locomotion, combat, our actions), becomes the
-// bottom of up to three stacked blenders, one per layer that has part actions; its four parents (1st3rdPerson_MSG,
+// bottom of up to four stacked blenders, one per layer that has part actions; its four parents (1st3rdPerson_MSG,
 // Crossbow1st3rdPerson_MSG, BSBoneSwitchGenerator00, WeaponAdjustment_OffsetAnimationGen) point at the top one
 // (11-21 live graph, docs/조사-왼손무기-Shield보정.md). So the hand bone switches above still decide their bones: a
 // left-hand one-handed weapon's Shield bone stays DW_ShieldAdjustment's (over them, the 11-20 place, a part's Shield
@@ -18,7 +18,9 @@
 //   (the four parents of RootBehaviorGraph)
 //     AI_Layer_LeftArm     [ below, AI_Layer_LeftArm_Mix  (left arm mask)   ]
 //       AI_Layer_RightArm    [ below, AI_Layer_RightArm_Mix (right arm mask)  ]
-//         AI_Layer_Upper       [ RootBehaviorGraph, AI_Layer_Upper_Mix (upper body mask) ]
+//         AI_Layer_Upper       [ below, AI_Layer_Upper_Mix (upper body mask) ]
+//           AI_Layer_Lower       [ RootBehaviorGraph, AI_Layer_Lower_Mix (lower body mask) ]   (1.1.1)
+// (each made only when the layer has part actions; runtime/BodyPart.h kStackOrder)
 //   AI_Layer_<X>_Mix         [ AI_Layer_<X>_A, AI_Layer_<X>_B ]   (two slots, each a selector over its own copy of
 //                                                                  every clip of the layer)
 //
@@ -41,6 +43,7 @@
 //   rightArm  the right clavicle, upper arm, forearm (and twist bones), hand, fingers, pauldron, magic node; Weapon,
 //             AnimObjectR
 //   leftArm   the same on the left; Shield, AnimObjectL
+//   lower     NPC COM and every bone under it but the spine's branch (pelvis, legs, feet, skirt and tail bones)
 // Skipped (one warning; the part actions of that layer then refuse to start): RootModifierGenerator not found, no
 // sample bindings, the node id budget, no animation skeleton.
 //
@@ -54,6 +57,11 @@
 //     turn from rest. Standing (SetStand), COM and every bone under it but the spine's branch blend toward the clip
 //     and the spine toward the clip's own local rotation. All by the blender's parameter w. Translations: only the
 //     standing bones'.
+// Lower waist (body="lower", 1.1.1; at AI_Layer_Lower's exit): the spine is turned back to the model-space rotation
+// the graph below gave it (the weapon's stance: UpperStabilize::KeepSpine), so every bone above it is the graph's own,
+// and the turn between the clip's pelvis and that chest is spread over the waist's three joints (SpreadWaist). By w.
+// The upper layer's standing is off while a lower action plays (runtime/PartRunner): the lower clip has the legs.
+// The lower clip's root motion is not the engine's (runtime/LowerMotion.h).
 // Generate runs on per-actor clones, so our two blenders are told by a marker in a field the copy keeps and that
 // changes nothing for them: referencePoseWeightThreshold (their children never weigh under 0.001 together). One
 // float compare per other blender.
@@ -95,8 +103,8 @@ int ClipIndex(int action);
 bool LayerReady(int layer);
 // The clip's length in seconds once one of its clips was activated (core/ClipHooks); 0 until then.
 float ClipDuration(int action);
-// core/ClipHooks Activate (animation thread): notes a part clip's length.
-void OnClipActivated(const RE::hkbClipGenerator* clip, float duration);
+// core/ClipHooks Activate (animation thread): notes a part clip's length (and a lower clip's motion, 1.1.1).
+void OnClipActivated(const RE::hkbClipGenerator* clip, const RE::hkaAnimation* animation);
 
 // The generate hooks (stabilizer). Plugin load.
 void Install();

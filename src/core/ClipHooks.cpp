@@ -135,7 +135,7 @@ struct Activate {
             }
         // A part layer's clip (body=, core/UpperLayer.h): its length, for the runner's exit time.
         if (auto* ac = a_this->animationControl.get(); ac && ac->binding && ac->binding->animation.get())
-            UpperLayer::OnClipActivated(a_this, ac->binding->animation->duration);
+            UpperLayer::OnClipActivated(a_this, ac->binding->animation.get());
         if (!ours || Actions::Spec(action).paired.enabled) return;
         float dur = 0.0f;
         bool moves = false;

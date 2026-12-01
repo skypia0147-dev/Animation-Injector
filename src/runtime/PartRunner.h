@@ -29,9 +29,17 @@
 //           At once (w 0): death, the 3D unloaded, the player in first person.
 //   load    Reset: every runner ends at once.
 //
+// body="lower" (1.1.1):
+//   start     also refused while sneaking (the clip's standing legs would lift the crouch).
+//   movement  while it comes in and plays, bAnimationDriven is on and the actor moves by the clip's root motion
+//             (runtime/LowerMotion.h); as it starts to leave, both are given back (bAnimationDriven only if this turned
+//             it on) and the keys move the actor while the legs blend out. The upper layer's standing is off.
+//   footsteps the locomotion's foot events under its legs do not reach the actor's handling at weight 0.5 or more.
+//   end       as a full-body action's: it starts blending out at its Exit time (the clip holding its last pose); the
+//             other parts start earlier so that they are gone by then.
 // Polled each frame rather than told by events: a state the actor is in ends the action whoever put it there.
 // External state it touches and gives back (global rule 6-2): the layer variables (w 0 at every exit path, the slots'
-// clip indices and the mix left). The sprint it stopped is not restored: the player sprints again with a new press.
+// clip indices and the mix left); a lower action's bAnimationDriven and its LowerMotion entry at every exit path. The sprint it stopped is not restored: the player sprints again with a new press.
 namespace AnimationInjector::PartRunner {
 
 // Main thread: whether `actor` may start part action `action` now (the start path's checks, ActionRunner::CanStart).
