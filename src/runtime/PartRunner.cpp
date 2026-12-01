@@ -369,17 +369,23 @@ void BeginOut(Entry& e, Layer& l, const char* why, RE::Actor* actor) {
         l.action >= 0 ? Actions::Spec(l.action).id : "?", why, l.w);
 }
 void GiveBackDriven(RE::Actor* actor, Entry& e);
-void EndAtOnce(RE::Actor* actor, Entry& e, const char* why) {
+// `actor`: null for an actor gone or unloaded (its layers are not written). The graph variables a lower action set and
+// its LowerMotion entry are handed back even then, through the entry's handle and `id`: left behind, the motion would
+// move the actor again when it comes back, and bAnimationDriven / bAllowRotation would stay on in its graph.
+void EndAtOnce(RE::FormID id, RE::Actor* actor, Entry& e, const char* why) {
+    const auto owner = e.handle.get();
     for (std::size_t i = 0; i < kBodyLayers; ++i) {
         auto& l = e.layers[i];
         if (l.phase == Phase::kIdle && l.w == 0.0f) continue;
-        logger::info("[Part] {:08X} '{}' ends at once: {}", actor ? actor->GetFormID() : 0,
-            l.action >= 0 ? Actions::Spec(l.action).id : "?", why);
+        logger::info("[Part] {:08X} '{}' ends at once: {}", id, l.action >= 0 ? Actions::Spec(l.action).id : "?", why);
         if (Active(l)) Leave(e, l);
-        SetLowerRotate(actor, l, false);
-        if (i == kLowerLayer && actor) {
-            LowerMotion::Clear(actor->GetFormID());
-            GiveBackDriven(actor, e);
+        SetLowerRotate(owner.get(), l, false);
+        if (i == kLowerLayer) {
+            LowerMotion::Clear(id);
+            if (owner)
+                GiveBackDriven(owner.get(), e);
+            else
+                e.drove = false;
         }
         const int slot = l.slot;
         l = Layer{};
@@ -582,12 +588,12 @@ void Update(float delta) {
             continue;
         }
         if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
-            EndAtOnce(actor && actor->Is3DLoaded() ? actor : nullptr, e, "dead or unloaded");
+            EndAtOnce(it->first, actor && actor->Is3DLoaded() ? actor : nullptr, e, "dead or unloaded");
             ++it;
             continue;
         }
         if (FirstPerson(actor, e.player)) {
-            EndAtOnce(actor, e, "first person");
+            EndAtOnce(it->first, actor, e, "first person");
             ++it;
             continue;
         }
@@ -717,7 +723,7 @@ void End(RE::Actor* actor, int layer, const char* why) {
 void Reset() {
     for (auto& [id, e] : g_entries) {
         auto actor = e.handle.get();
-        EndAtOnce(actor && actor->Is3DLoaded() ? actor.get() : nullptr, e, "load");
+        EndAtOnce(id, actor && actor->Is3DLoaded() ? actor.get() : nullptr, e, "load");
     }
     g_entries.clear();
     LowerMotion::Reset();
