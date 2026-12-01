@@ -730,7 +730,7 @@ OAR 하위 모드 `config.json`(그 폴더에 바꿀 이동 HKX를 같은 이름
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<AnimationSet version="6" id="WalkRunSplit">
+<AnimationSet version="6" id="LocomotionRework">
   <Locomotion>
     <Tree weapon="2HW" use="own"/>
     <Tree weapon="H2H" use="own"/>
@@ -761,7 +761,7 @@ OAR 하위 모드 `config.json`(그 폴더에 바꿀 이동 HKX를 같은 이름
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<AnimationSet version="6" id="WalkRunSplit">
+<AnimationSet version="6" id="LocomotionRework">
   <Locomotion>
     <Stance side="right" from="25" full="45" walk="Animations\MyBow\Walk" run="Animations\MyBow\Run"/>
   </Locomotion>

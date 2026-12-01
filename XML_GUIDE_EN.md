@@ -730,7 +730,7 @@ Vanilla movement blends the walk and run animations by speed. So walking at a st
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<AnimationSet version="6" id="WalkRunSplit">
+<AnimationSet version="6" id="LocomotionRework">
   <Locomotion>
     <Tree weapon="2HW" use="own"/>
     <Tree weapon="H2H" use="own"/>
@@ -761,7 +761,7 @@ A part action that turns the upper body aside (`body="upper"`: aiming a bow, a c
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<AnimationSet version="6" id="WalkRunSplit">
+<AnimationSet version="6" id="LocomotionRework">
   <Locomotion>
     <Stance side="right" from="25" full="45" walk="Animations\MyBow\Walk" run="Animations\MyBow\Run"/>
   </Locomotion>
