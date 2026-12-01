@@ -1672,7 +1672,9 @@ struct Compiler {
         else if (st.attribute("target") && !choosing)
             fail(st,
                 "target is used only on an event start or a condition-card start that chooses among ordinary actions");
-        choice(st, "actor", {"both", "player", "npc"});
+        // An event start plays on the actor that sent the event, the player or an NPC alike (1.1.1, user decision
+        // 12-01). `actor` (player, npc or both) from older XML is read and ignored: who may start it is a condition
+        // (<Check kind="actorType" option="player"/>).
         choice(st, "target", {"nearest", "combatTarget"});
         const bool combat = get(st, "target") == "combatTarget";
         if (combat && !choosing && (!pair || !st.attribute("event")))
@@ -1703,11 +1705,6 @@ struct Compiler {
                 key.control == GameControl::kTweenMenu)
                 fail(st,
                     "a game control that opens a menu (wait, favorites, tweenMenu) opens it as it goes down: press=\"down\" only");
-        }
-        if (!trigger.onEvent.empty()) {
-            const std::string who = get(st, "actor", "both");
-            trigger.onEventPlayer = who == "player" || who == "both";
-            trigger.onEventNpc = who == "npc" || who == "both";
         }
         if (st.attribute("cooldown")) s.condition.cooldown = st.attribute("cooldown").as_float(0.0f);
         if (st.attribute("block")) {

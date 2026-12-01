@@ -11,7 +11,6 @@ struct ActionSpec {
     SuppressSpec suppress;
     struct Trigger {
         std::string onEvent;
-        bool onEventPlayer = false, onEventNpc = true;
     } trigger;
 };
 struct ActionRunner {

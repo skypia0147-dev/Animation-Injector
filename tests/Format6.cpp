@@ -171,6 +171,18 @@ int main() {
                       .ok,
                 "common conditions before rows need no action to measure for");
         }
+        // An event start plays on whoever sends the event, the player or an NPC (1.1.1, user decision 12-01): actor
+        // from older XML is read and ignored, and who may start it is a condition.
+        {
+            auto p = Parse("<Start event='Go' actor='player' to='A'/><Action id='A' clip='a.hkx'/>");
+            Check(p.ok && p["A"].trigger.onEvent == "Go", "an older actor is read and ignored");
+            p = Parse("<Start event='Go' actor='npc' block='Go' to='A'/><Action id='A' clip='a.hkx'/>");
+            Check(p.ok && p["A"].suppress.events.size() == 1, "an older actor with a block");
+            p = Parse("<Start id='S' event='Go'><Check kind='actorType' option='player'/><True to='A'/></Start>"
+                      "<Action id='A' clip='a.hkx'/>");
+            Check(p.ok && p["S"].trigger.onEvent == "Go" && p["S"].flow.predicates.size() == 1,
+                "the player only, as a condition");
+        }
         // A start choosing among ordinary actions takes the actor ahead (range, angle) or the combat target, key or
         // event; a pair's start and an HKX's own start keep their rules (0.12.299).
         {

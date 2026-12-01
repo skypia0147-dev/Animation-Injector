@@ -594,7 +594,6 @@ BoundedMailbox<RunnerCallback> g_callbacks{4096};
 struct EventTrigger {
     int action;
     RE::BSFixedString tag;
-    bool player, npc;
 };
 // onEvent triggers, built on first use (the tags are interned then). Every animation event of every
 // actor looks itself up here: BSFixedString equality is identity of the interned string, so the
@@ -609,7 +608,7 @@ const EventTriggerTable& EventTriggers() {
         for (int a = 0; a < static_cast<int>(g_specs.size()); ++a) {
             const auto& tr = g_specs[a].trigger;
             if (tr.onEvent.empty()) continue;
-            t.triggers.push_back({a, RE::BSFixedString{tr.onEvent.c_str()}, tr.onEventPlayer, tr.onEventNpc});
+            t.triggers.push_back({a, RE::BSFixedString{tr.onEvent.c_str()}});
             t.byTag[t.triggers.back().tag.c_str()].push_back(t.triggers.size() - 1);
         }
         return t;
@@ -924,14 +923,10 @@ std::vector<CapturedTrigger> CaptureEventTrigger(RE::Actor* actor, const RE::BSF
     EnsureLoaded();
     std::vector<CapturedTrigger> captured;
     if (!actor || !event.c_str()) return captured;
-    const bool player = actor->IsPlayerRef();
     // Almost no event is a trigger; the table is immutable, so look the event up first.
     const auto& table = EventTriggers();
     const auto found = event.empty() ? table.byTag.end() : table.byTag.find(event.c_str());
-    if (found == table.byTag.end() || std::none_of(found->second.begin(), found->second.end(), [&](std::size_t i) {
-            return player ? table.triggers[i].player : table.triggers[i].npc;
-        }))
-        return captured;
+    if (found == table.byTag.end()) return captured;
     // A running action's transition on this event takes it, as a key's (10-29: a blockHitStart start restarted a
     // block hit at once, so its own transition on blockHitStart, with its window, never ran).
     if (ActionLinks::ClaimsEvent(actor->GetHandle(), event)) {
@@ -944,7 +939,6 @@ std::vector<CapturedTrigger> CaptureEventTrigger(RE::Actor* actor, const RE::BSF
     const bool sprinting = state && state->IsSprinting();
     for (const std::size_t i : found->second) {
         const auto& t = table.triggers[i];
-        if (!(player ? t.player : t.npc)) continue;
         RE::ActorHandle target;
         if (g_specs[t.action].trigger.combatTarget) {
             target = actor->GetActorRuntimeData().currentCombatTarget;

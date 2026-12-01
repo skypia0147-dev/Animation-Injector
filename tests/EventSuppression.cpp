@@ -96,11 +96,11 @@ int main() {
         Actions::chance = true;
         check(!EventSuppression::Consume(&npc, "blockHitStart"));
         Actions::chance = false;
-        // A start for the player only (actor="player") leaves an NPC's event alone.
-        spec.trigger.onEventNpc = false;
-        EventSuppression::Load(Actions::specs);
+        // A start for the player only (its condition actorType player, 1.1.1) is not startable for an NPC: the NPC's
+        // event goes on to the vanilla graph through the same preflight.
+        Actions::selected = -1;
         check(!EventSuppression::Consume(&npc, "blockHitStart"));
-        check(EventSuppression::Consume(player, "blockHitStart"));
+        Actions::selected = 1;
         // While an NPC plays the action, the action's block holds for it too.
         spec.suppress.when = SuppressSpec::When::kActive;
         Actions::selected = -1;
@@ -113,17 +113,14 @@ int main() {
         Actions::runners[1] = {false, -1};
         // 1.1.0: the start's own event while an action of the actor leaves waits for it, kept from the vanilla graph
         // even though the start cannot start yet (an NPC's next attack asked as the clip ends).
-        spec.trigger = {"attackStart", false, true};
+        spec.trigger = {"attackStart"};
         spec.suppress = {SuppressSpec::When::kStartable, {"attackStart"}};
         EventSuppression::Load(Actions::specs);
         Actions::selected = -1;
         check(!EventSuppression::Consume(&npc, "attackStart"));
         Actions::runners[1].leaving = true;
         check(EventSuppression::Consume(&npc, "attackStart"));
-        check(!EventSuppression::Consume(player, "attackStart"));  // the start is not the player's
-        spec.trigger.onEventPlayer = true;
-        EventSuppression::Load(Actions::specs);
-        check(EventSuppression::Consume(player, "attackStart"));
+        check(EventSuppression::Consume(player, "attackStart"));  // an event start is everyone's (1.1.1)
         Actions::runners[1] = {false, -1};
         spec.trigger = {};
         spec.suppress.events.clear();

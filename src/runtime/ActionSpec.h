@@ -62,9 +62,9 @@ struct TriggerSpec {                                     // 액션 시작 입력
     std::uint32_t gamepad = 0;                           // 패드 버튼 마스크 (0 = 없음)
     GameControl control = GameControl::kNone;            // a game control instead of a key (0.12.292)
     PressKinds::Press press = PressKinds::Press::kDown;  // how the key or control is pressed (10-30)
-    // 이벤트 발화 (NPC/플레이어 공통): 액터의 그래프가 이 이벤트를 쏘면 시작. actor = "player" | "npc" | "both"
+    // 이벤트 발화: 액터의 그래프가 이 이벤트를 쏘면 그 액터(받은 본인)에게 시작한다. 플레이어·NPC를 가리는 것은
+    // 시작의 조건(actorType)이 한다(1.1.1, 사용자 결정 12-01: 옛 XML의 actor 속성은 읽고 무시 = 둘 다).
     std::string onEvent;
-    bool onEventPlayer = false, onEventNpc = true;
     // The target its conditions read (0.12.299): the sender's combat target (an event start's is captured when the
     // event fires), or for a start choosing among non-pair actions the nearest actor ahead within range and angle.
     bool combatTarget = false;

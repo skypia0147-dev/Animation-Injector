@@ -146,6 +146,7 @@ G 키(패드 RB)를 누르면 구르기 HKX를 재생합니다.
 | `air` | `option="any\|falling\|rising"`; `falling`·`rising`은 `compare` `value`(떨어진 거리)도 | 공중에 있을 때(아무거나 / 떨어지는 중 / 오르는 중) |
 | `protection` | `option="essential\|protected"` | 필수·보호 대상일 때 |
 | `female` `interior` `child` | 없음 | 그럴 때 |
+| `actorType` | `option="player\|npc\|animal\|creature\|undead\|daedra\|dwarven\|dragon"` | 그 액터가 플레이어·NPC·그 종류일 때. 이벤트 시작을 플레이어만 쓰려면 공통 조건으로 `<Check kind="actorType" option="player"/>` |
 | `resource` | `option="health\|stamina\|magicka"` `measure="current\|percent"` `compare` `value` | 값 비교 |
 | `equippedType` | `hand="left\|right"` `type` | 그 손에 그 종류: `sword` `dagger` `axe` `mace` `greatsword` `battleaxe` `warhammer` `bow` `crossbow` `staff` `shield` `spell` `torch` `unarmed` |
 | `attackState` | `state` | 공격 단계: `none` `draw` `swing` `hit` `bowDraw` `bowDrawn` `bowReleased` 등 |
@@ -158,7 +159,7 @@ G 키(패드 RB)를 누르면 구르기 HKX를 재생합니다.
 | `weather` | `option="pleasant\|cloudy\|rainy\|snow"` | 그 날씨 |
 | `hitReceived` | `option="normal\|power\|bash\|sneak\|blocked"` `within="초"` | 마지막으로 맞은 무기 공격이 일반(파워어택·방패 밀치기 아님)·파워어택·방패 밀치기·기습·막음일 때. 마법은 세지 않음. 막았을 때 `<Start event="blockHitStart">`에 `within="0.5"`로 씁니다 |
 | `recentEvent` | `events="이벤트,이벤트"` `within="초"` | 그 애니메이션 이벤트 중 하나를 그 시간 안에 받았을 때(그래프로 보낸 이벤트와 그래프가 보낸 이벤트 모두). 질주 공격 직후의 `sprintStop`을 거르려면 `<Check kind="recentEvent" events="attackStop" within="0.5" not="true"/>` |
-| `foot` | `option="left\|right"` | 마지막으로 땅에 닿은 발이 왼발·오른발일 때(이동 애니메이션의 `FootLeft`·`FootRight` 중 나중에 온 것, 속도와 상관없음). 멈출 때 발에 맞는 정지 동작: `<Start event="moveStop" actor="player"><Row to="StopLeft"><Check kind="foot" option="left"/></Row><False to="StopRight"/></Start>` |
+| `foot` | `option="left\|right"` | 마지막으로 땅에 닿은 발이 왼발·오른발일 때(이동 애니메이션의 `FootLeft`·`FootRight` 중 나중에 온 것, 속도와 상관없음). 멈출 때 발에 맞는 정지 동작: `<Start event="moveStop"><Check kind="actorType" option="player"/><Row to="StopLeft"><Check kind="foot" option="left"/></Row><False to="StopRight"/></Start>` |
 | `gameHour` | `compare` `value` | 게임 시각 비교 |
 | `heldTime` | `compare` `value` | 이 동작을 시작한 키를 누르고 있던 시간(초). 차지 종료 전환이 고를 때는 누른 순간부터 뗀 순간까지. 플레이어만(NPC는 판정 불가) |
 | `space` | `distance` `direction="selfForward\|selfBack\|selfLeft\|selfRight"` | 그 방향에 그만큼 빈 공간이 있을 때 |
@@ -458,7 +459,7 @@ HKX 주석에 `AI.명령|값|값`을 넣으면 등록 없이 그 시각에 기�
 </AnimationSet>
 ```
 
-- 전투 시작은 전투 중이고, 살아 있는 전투 대상이 같은 셀에 있고, 무기를 꺼냈고, 공격 중이 아니고, 서 있고(넘어짐·경직·래그돌 아님), 우리 전신 동작을 재생하지 않는 NPC만 확인합니다. 그 상태로 `every`초(0.1~60, 기본 0.5)가 지나야 묻습니다. 그래서 공격한 직후에는 그만큼 쉬고 묻습니다. 조건의 상대는 그 NPC의 전투 대상입니다. 여러 전투 시작은 파일 순서대로 보고 처음 맞는 것 하나만 시작합니다. 키·이벤트·`actor`·`target`·`block` 없이 쓰고, 일반 동작만 시작합니다.
+- 전투 시작은 전투 중이고, 살아 있는 전투 대상이 같은 셀에 있고, 무기를 꺼냈고, 공격 중이 아니고, 서 있고(넘어짐·경직·래그돌 아님), 우리 전신 동작을 재생하지 않는 NPC만 확인합니다. 그 상태로 `every`초(0.1~60, 기본 0.5)가 지나야 묻습니다. 그래서 공격한 직후에는 그만큼 쉬고 묻습니다. 조건의 상대는 그 NPC의 전투 대상입니다. 여러 전투 시작은 파일 순서대로 보고 처음 맞는 것 하나만 시작합니다. 키·이벤트·`target`·`block` 없이 쓰고, 일반 동작만 시작합니다.
 - 바닐라 AI의 공격은 그대로 옵니다. 이벤트 시작과 전환이 예전처럼 받습니다.
 - 동작이 끝나 빠져나가는 중(Exit가 지나 블렌드 중)에 그 동작을 시작하는 이벤트가 오면, 1.1.0부터는 바닐라 그래프로 보내지 않고 기다렸다가 빠져나간 뒤 시작합니다(최대 1초). 그전에는 그 이벤트가 바닐라 그래프로 가서 바닐라 공격이 나왔습니다.
 
@@ -587,7 +588,7 @@ OAR 하위 모드 `config.json`(그 폴더에 바꿀 이동 HKX를 같은 이름
 
 - `rig`: `wolf` `bear` `sabrecat` `troll` `draugr` `werewolf` `vampirelord` 등 크리처 이름(페어의 `FindPartner rig`와 같은 목록). 생략하면 사람(`character`)입니다. 같은 폴더·골격을 쓰는 크리처는 함께 재생합니다(`wolf`와 `dog`, `draugr`와 `skeleton`): 한쪽만 원하면 종족 조건으로 거릅니다. 에디터는 HKX를 보고 이 값을 스스로 씁니다.
 - `clip`: 크리처 동작은 **그 크리처 폴더 기준**입니다(늑대는 `meshes\actors\canine\`, 곰은 `meshes\actors\bear\`). 사람 동작은 지금처럼 `meshes\actors\character\` 기준입니다.
-- 시작: 크리처가 보내는 이벤트로 `<Start event="…" actor="npc" to="…">`. 키·게임 조작 시작은 플레이어가 늑대인간·뱀파이어 군주일 때 그 크리처 동작을 재생합니다. 시작이 고른 동작의 `rig`가 그 액터와 다르면 시작하지 않으므로 한 파일에 사람 동작과 크리처 동작을 함께 둘 수 있습니다.
+- 시작: 크리처가 보내는 이벤트로 `<Start event="…" to="…">`. 키·게임 조작 시작은 플레이어가 늑대인간·뱀파이어 군주일 때 그 크리처 동작을 재생합니다. 시작이 고른 동작의 `rig`가 그 액터와 다르면 시작하지 않으므로 한 파일에 사람 동작과 크리처 동작을 함께 둘 수 있습니다.
 - 쓸 수 있는 것: `loop`, `enter`, `<Exit>`, 같은 `rig` 동작으로의 `<Transition>`, `<Rotate>` `<IFrame>` `<HyperArmor>` `<MoveCancel>` `<Cost>`, 시각 기능(`<Do at>`)과 이벤트 기능, 액터 공통 조건, `block`.
 - 사람 동작에만 쓰는 것: `view` `otherView` `air` `attack`, `<QTE>` `<Camera>` `<CarryRelease>`, `<Do op="hide|show|fireArrow">`. 다른 스켈레톤 계열의 동작으로 가는 `<Transition>`도 쓸 수 없습니다.
 
@@ -598,7 +599,7 @@ OAR 하위 모드 `config.json`(그 폴더에 바꿀 이동 HKX를 같은 이름
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <AnimationSet version="6" id="WolfKill">
-  <Start event="NPCWolfAttackA" block="NPCWolfAttackA" actor="npc" target="combatTarget" to="WolfPounce"/>
+  <Start event="NPCWolfAttackA" block="NPCWolfAttackA" target="combatTarget" to="WolfPounce"/>
   <Pair id="WolfPounce" rig="wolf" clip="animations\MyMod\WolfPounce.hkx">
     <FindPartner range="200" angle="90"/>
     <Exit blend="0.3"/>
@@ -629,7 +630,8 @@ OAR 하위 모드 `config.json`(그 폴더에 바꿀 이동 HKX를 같은 이름
 
 - `<FindPartner range angle>`: 앞쪽 몇 거리·몇 도 안의 상대를 찾습니다(기본 150·60).
 - 다른 모드가 보내는 이벤트로 시작하려면 `<Start event="이름" target="combatTarget" to="…">`처럼 씁니다.
-- 바닐라 동작을 바꾸려면 그 이벤트로 시작하고 같은 이벤트를 `block`에 씁니다. 예: 막았을 때 `<Start event="blockHitStart" block="blockHitStart" to="…">`. 시작할 수 있을 때만 바닐라 그래프에 그 이벤트가 가지 않고 이 동작이 재생됩니다(`chance` 조건이 있으면 막지 않음). NPC도 `actor`가 NPC를 포함하면 같습니다. `<Action block="…">`은 그 동작이 재생되는 동안 막고, 키·조작 시작의 `block`은 플레이어에게만 적용됩니다.
+- 이벤트 시작은 그 이벤트를 보낸 액터 본인에게 재생합니다(플레이어든 NPC든). 한쪽만 쓰려면 시작에 공통 조건 `<Check kind="actorType" option="player"/>`(또는 `npc`)을 겁니다. 1.1.0까지의 `actor` 속성은 읽고 무시합니다(둘 다).
+- 바닐라 동작을 바꾸려면 그 이벤트로 시작하고 같은 이벤트를 `block`에 씁니다. 예: 막았을 때 `<Start event="blockHitStart" block="blockHitStart" to="…">`. 시작할 수 있을 때만 바닐라 그래프에 그 이벤트가 가지 않고 이 동작이 재생됩니다(`chance` 조건이 있으면 막지 않음). NPC가 보낸 이벤트도 같습니다. `<Action block="…">`은 그 동작이 재생되는 동안 막고, 키·조작 시작의 `block`은 플레이어에게만 적용됩니다.
 - 재생 중인 동작에 같은 이벤트의 `<Transition event>`가 있으면 그 이벤트는 전환이 받고, 같은 이벤트의 `<Start>`는 시작하지 않습니다(키와 같은 규칙). 구간이 열리기 전이면 선입력으로 기억했다가 열릴 때 전환하고, 닫힌 뒤에는 아무것도 하지 않습니다. 예: 막기 피격 동작 안의 `<Transition event="blockHitStart" from="0.1">`로 연속 막기.
 - 조건에 `subject="partner"`를 붙이면 상대를 검사합니다. 누구를 검사해도 같은 조건(`chance` `gameHour` `weather` `global` `movementDirection` `space` `ground` `heldTime`)에는 붙일 수 없습니다.
 - 페어는 기본으로 3인칭에서 재생됩니다(1인칭에서 시작하면 3인칭으로 바뀌었다가 끝나면 돌아옵니다). `<Pair view="both">`이고 1인칭 HKX(`_1stPerson` 아래 같은 경로)가 있으면, 플레이어가 1인칭일 때 1인칭으로 재생합니다. `view="first"`는 1인칭에서만 시작하는 페어로, 1인칭 HKX 하나만 있으면 됩니다(페어 HKX에 두 역할이 다 들어 있어 상대도 그 파일로 재생합니다. 없으면 시작하지 않음). `both`는 3인칭 HKX와 1인칭 HKX가 둘 다 필요합니다. 운반은 3인칭만 됩니다. 재생 중 한쪽이 죽거나 래그돌이 되면 페어는 끝납니다. 단, 페어 HKX의 `2_KillActor` 주석이 상대를 죽인 경우는 바닐라 킬무브처럼 상대만 애니메이션에서 빠지고(죽어서 래그돌), 시작한 쪽은 자기 클립을 끝까지 재생합니다(1.0.8 이상). 그 뒤의 `NPCEndAnimatedCamera`·`NPCPairEnd` 같은 주석도 그대로 옵니다. 페어 안의 무적·경직 저항 등은 `<Do at op="iframeOn">`처럼 시각 기능으로 씁니다.
@@ -781,8 +783,8 @@ OAR 하위 모드 `config.json`(그 폴더에 바꿀 이동 HKX를 같은 이름
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <AnimationSet version="6" id="PivotTurn">
-  <Start event="AI_Turn_RightToLeft" actor="player" to="PivotLeft"/>
-  <Start event="AI_Turn_LeftToRight" actor="player" to="PivotRight"/>
+  <Start event="AI_Turn_RightToLeft" to="PivotLeft"/>
+  <Start event="AI_Turn_LeftToRight" to="PivotRight"/>
   <Action id="PivotLeft" clip="Animations\PivotTurn\PivotRightToLeft.hkx" enter="0.12">
     <Exit blend="0.2"/>
   </Action>

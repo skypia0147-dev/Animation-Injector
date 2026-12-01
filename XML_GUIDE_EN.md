@@ -146,6 +146,7 @@ Common conditions:
 | `air` | `option="any\|falling\|rising"`; `falling` and `rising` also take `compare` `value` (the height fallen) | in the air (at all / falling / rising) |
 | `protection` | `option="essential\|protected"` | essential or protected |
 | `female` `interior` `child` | nothing | when so |
+| `actorType` | `option="player\|npc\|animal\|creature\|undead\|daedra\|dwarven\|dragon"` | the actor is the player, an NPC or of that kind. For an event start the player alone uses, a common condition `<Check kind="actorType" option="player"/>` |
 | `resource` | `option="health\|stamina\|magicka"` `measure="current\|percent"` `compare` `value` | the value compares so |
 | `equippedType` | `hand="left\|right"` `type` | that kind in that hand: `sword` `dagger` `axe` `mace` `greatsword` `battleaxe` `warhammer` `bow` `crossbow` `staff` `shield` `spell` `torch` `unarmed` |
 | `attackState` | `state` | the attack stage: `none` `draw` `swing` `hit` `bowDraw` `bowDrawn` `bowReleased` and more |
@@ -158,7 +159,7 @@ Common conditions:
 | `weather` | `option="pleasant\|cloudy\|rainy\|snow"` | that weather |
 | `hitReceived` | `option="normal\|power\|bash\|sneak\|blocked"` `within="seconds"` | the last weapon hit it took was normal (no power attack, no bash), a power attack, a bash, a sneak attack or blocked. Spells do not count. On a block, use it in `<Start event="blockHitStart">` with `within="0.5"` |
 | `recentEvent` | `events="event,event"` `within="seconds"` | one of those animation events reached it within that time (events sent to the graph and events the graph sends). To skip the `sprintStop` right after a sprint attack: `<Check kind="recentEvent" events="attackStop" within="0.5" not="true"/>` |
-| `foot` | `option="left\|right"` | the foot that last touched the ground is the left or the right one (of the locomotion's `FootLeft` and `FootRight`, the one that came last, at any speed). A stop for each foot: `<Start event="moveStop" actor="player"><Row to="StopLeft"><Check kind="foot" option="left"/></Row><False to="StopRight"/></Start>` |
+| `foot` | `option="left\|right"` | the foot that last touched the ground is the left or the right one (of the locomotion's `FootLeft` and `FootRight`, the one that came last, at any speed). A stop for each foot: `<Start event="moveStop"><Check kind="actorType" option="player"/><Row to="StopLeft"><Check kind="foot" option="left"/></Row><False to="StopRight"/></Start>` |
 | `gameHour` | `compare` `value` | the game hour compares so |
 | `heldTime` | `compare` `value` | how long the key that started this action was held, in seconds; when an on="release" transition chooses, from the press to the release. The player only (unknown for an NPC) |
 | `space` | `distance` `direction="selfForward\|selfBack\|selfLeft\|selfRight"` | there is that much open space that way |
@@ -458,7 +459,7 @@ One attack data sets together whether it is a power attack (the power attack sta
 </AnimationSet>
 ```
 
-- A combat start is asked only by an NPC in combat with a living target in its cell, weapon drawn, not attacking, on its feet (not knocked down, staggered or ragdolled) and playing none of our full-body actions, once it has been so for `every` seconds (0.1~60, default 0.5): right after an attack it rests that long first. Its checks read the NPC's combat target as the partner. Several combat starts are tried in file order and only the first that holds starts. It takes no key, event, `actor`, `target` or `block`, and starts ordinary actions only.
+- A combat start is asked only by an NPC in combat with a living target in its cell, weapon drawn, not attacking, on its feet (not knocked down, staggered or ragdolled) and playing none of our full-body actions, once it has been so for `every` seconds (0.1~60, default 0.5): right after an attack it rests that long first. Its checks read the NPC's combat target as the partner. Several combat starts are tried in file order and only the first that holds starts. It takes no key, event, `target` or `block`, and starts ordinary actions only.
 - The vanilla AI's attacks still come: event starts and transitions take them as before.
 - An event that starts an action arriving while that action is leaving (past its Exit, blending out) no longer goes to the vanilla graph from 1.1.0: the start waits and plays once the action is gone (up to a second). Before, the event reached the vanilla graph and a vanilla attack played.
 
@@ -587,7 +588,7 @@ An `<Action>` with `rig` is played by that creature on its own. Example: `<Actio
 
 - `rig`: a creature name such as `wolf` `bear` `sabrecat` `troll` `draugr` `werewolf` `vampirelord` (the same list as a pair's `FindPartner rig`). Without it the action is the character's. Creatures sharing a folder and skeleton play it together (`wolf` and `dog`, `draugr` and `skeleton`): filter with a race condition for one of them. The editor writes this value itself from the HKX.
 - `clip`: a creature action's clip is relative to **that creature's folder** (`meshes\actors\canine\` for wolves, `meshes\actors\bear\` for bears). A character action's stays relative to `meshes\actors\character\`.
-- Starting: on an event the creature sends, `<Start event="…" actor="npc" to="…">`. Key and game-control starts play a creature action when the player is a werewolf or vampire lord. A start never plays an action whose `rig` is not the actor's, so one file can hold character and creature actions together.
+- Starting: on an event the creature sends, `<Start event="…" to="…">`. Key and game-control starts play a creature action when the player is a werewolf or vampire lord. A start never plays an action whose `rig` is not the actor's, so one file can hold character and creature actions together.
 - Available: `loop`, `enter`, `<Exit>`, `<Transition>` to an action of the same `rig`, `<Rotate>` `<IFrame>` `<HyperArmor>` `<MoveCancel>` `<Cost>`, clip-time features (`<Do at>`) and event features, the conditions every actor has, `block`.
 - Character actions only: `view` `otherView` `air` `attack`, `<QTE>` `<Camera>` `<CarryRelease>`, `<Do op="hide|show|fireArrow">`. A `<Transition>` to an action of another skeleton family is refused too.
 
@@ -598,7 +599,7 @@ A `<Pair>` with `rig` is started by that creature (a creature kill move). Its pa
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <AnimationSet version="6" id="WolfKill">
-  <Start event="NPCWolfAttackA" block="NPCWolfAttackA" actor="npc" target="combatTarget" to="WolfPounce"/>
+  <Start event="NPCWolfAttackA" block="NPCWolfAttackA" target="combatTarget" to="WolfPounce"/>
   <Pair id="WolfPounce" rig="wolf" clip="animations\MyMod\WolfPounce.hkx">
     <FindPartner range="200" angle="90"/>
     <Exit blend="0.3"/>
@@ -629,7 +630,8 @@ An action two people do together is a `<Pair>`. Its HKX is one paired HKX holdin
 
 - `<FindPartner range angle>`: finds a partner within that distance and angle ahead (default 150 and 60).
 - To start on an event another mod sends, write `<Start event="Name" target="combatTarget" to="…">`.
-- To replace a vanilla action, start on its event and name the same event in `block`, e.g. on a blocked hit `<Start event="blockHitStart" block="blockHitStart" to="…">`. While the action can start, the vanilla graph does not get the event and this action plays (not with a `chance` condition). An NPC is the same when `actor` includes NPCs. `<Action block="…">` blocks while that action plays; a key or control start's `block` is the player's only.
+- An event start plays on the actor that sent the event, the player or an NPC alike. For one of them only, give the start a common condition `<Check kind="actorType" option="player"/>` (or `npc`). The `actor` attribute of 1.1.0 and before is read and ignored (both).
+- To replace a vanilla action, start on its event and name the same event in `block`, e.g. on a blocked hit `<Start event="blockHitStart" block="blockHitStart" to="…">`. While the action can start, the vanilla graph does not get the event and this action plays (not with a `chance` condition). An event an NPC sends is the same. `<Action block="…">` blocks while that action plays; a key or control start's `block` is the player's only.
 - While an action plays that has a `<Transition event>` on an event, that event is the transition's and a `<Start>` on the same event does not start (the rule keys follow). Before its window opens a buffered transition keeps it and goes when the window opens; after it closes nothing happens. For example a `<Transition event="blockHitStart" from="0.1">` inside a block hit action for a block hit after block hit.
 - `subject="partner"` on a condition checks the partner. Conditions that are the same whoever is asked (`chance` `gameHour` `weather` `global` `movementDirection` `space` `ground` `heldTime`) do not take it.
 - Pairs play in third person by default (started in first person, the view switches to third person and back when the pair ends). With `<Pair view="both">` and a first-person HKX at the same path under `_1stPerson`, the pair plays in first person while the player is in first person. `view="first"` is a pair that starts in first person only and needs the first-person HKX alone (a paired HKX holds both roles, so the partner plays that file too; without it the pair does not start). `both` needs both the third-person and the first-person HKX. Carries are third person only. A pair ends when either actor dies or ragdolls while it plays. The exception is a partner killed by the paired HKX's own `2_KillActor` annotation: as in a vanilla kill move, only the partner leaves the animation (it dies and ragdolls) and the starting actor plays its clip to the end (1.0.8 or later), so later annotations such as `NPCEndAnimatedCamera` and `NPCPairEnd` still arrive. Invulnerability, stagger resistance and such in a pair are clip-time features, like `<Do at op="iframeOn">`.
@@ -781,8 +783,8 @@ A part action that turns the upper body aside (`body="upper"`: aiming a bow, a c
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <AnimationSet version="6" id="PivotTurn">
-  <Start event="AI_Turn_RightToLeft" actor="player" to="PivotLeft"/>
-  <Start event="AI_Turn_LeftToRight" actor="player" to="PivotRight"/>
+  <Start event="AI_Turn_RightToLeft" to="PivotLeft"/>
+  <Start event="AI_Turn_LeftToRight" to="PivotRight"/>
   <Action id="PivotLeft" clip="Animations\PivotTurn\PivotRightToLeft.hkx" enter="0.12">
     <Exit blend="0.2"/>
   </Action>
