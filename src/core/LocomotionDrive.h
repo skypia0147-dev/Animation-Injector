@@ -52,9 +52,13 @@ inline constexpr const char* kTurnBackToForwardEvent = "AI_Turn_BackToForward";
 // The notify hook, for CyclicFreeze and CyclicCrossBlend sent to `actor`: one the engine sent itself starts its own
 // cross blend, which the opposite turns then leave alone (they ignore their own sends).
 void NoteCyclicEvent(RE::Actor* actor);
-// Load and new game: the opposite turns' pending cross blends, the engine's recent ones and the turn events' state go
-// with the graphs they were for.
+// Load and new game: the opposite turns' pending cross blends, the engine's recent ones, the turn events' state and
+// the rate changes go with the graphs they were for.
 void ResetOnLoad();
+// hkbClipGenerator::Update: what to multiply the timestep by (Gait::StepScale). 1 for a clip that is not a split's walk,
+// run or stance clip, and for one whose actor's rates did not change. Costs one atomic load while no actor's rates
+// change. `character` is the context's, the graph's own characterInstance.
+float StepScale(const RE::hkbClipGenerator* clip, const RE::hkbCharacter* character);
 inline constexpr const char* kStampVariable = "AI_RateStamp";
 // The axis of the blenders that only ever walk (moving while blocking): kMinAxis, or SpeedSampled when off.
 inline constexpr const char* kWalkOnlyVariable = "AI_GaitWalk";
@@ -63,7 +67,6 @@ inline constexpr float kWalkAxis = 1.0f, kRunAxis = 2.0f;
 // between the walk clip and the vanilla slot parked below it (a parametric blend keeps both ends of its interval
 // active, and an active clip sends its triggers).
 inline constexpr float kMinAxis = 1.001f;
-inline constexpr float kMinRate = 0.1f, kMaxRate = 10.0f;
 // The gait itself: runtime/GaitShare.h (Gait::NextShare and its constants).
 
 // Graph pass. Points the blender's blendParameter binding (a SpeedSampled binding) at kGaitVariable, adding the

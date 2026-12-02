@@ -1,5 +1,6 @@
 #pragma once
 #include "PCH.h"
+#include "runtime/MoveHold.h"
 
 #include <string_view>
 
@@ -37,7 +38,17 @@ void Translation(RE::FormID actor, bool end, RE::NiPoint3& translation);
 void Rotation(RE::FormID actor, bool end, RE::NiQuaternion& rotation);
 // Any thread (the actor's animation event sink): whether `event` is kept from the actor's own handling.
 bool DropsFootEvent(RE::FormID actor, std::string_view event);
-// Load: every actor's lower motion is gone.
+// The locomotion below (runtime/MoveHold.h). HoldMove: main thread, the action's first frame, with the actor's Speed.
+// ReleaseMove: it starts to leave. A moveStop still kept then waits for the moveStart or for TakeMoveStop, true when
+// the caller is to send it (the actor stands: no movement key, or its legs have blended out).
+void HoldMove(RE::FormID actor, float speed);
+void ReleaseMove(RE::FormID actor);
+bool TakeMoveStop(RE::FormID actor);
+// Any thread (the notify hook): whether `event` is kept from the actor's graph. One atomic load without a hold.
+bool KeepsMoveEvent(RE::FormID actor, const RE::BSFixedString& event);
+// The actor's update (core/LocomotionDrive): the Speed its locomotion keeps, or false. One atomic load without a hold.
+bool HeldSpeed(RE::FormID actor, float& speed);
+// Load: every actor's lower motion is gone, its hold too.
 void Reset();
 
 }  // namespace AnimationInjector::LowerMotion

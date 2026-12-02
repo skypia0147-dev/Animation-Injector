@@ -11,6 +11,7 @@
 #include "runtime/EventSuppression.h"
 #include "runtime/AttackDataLayer.h"
 #include "runtime/EventRegistry.h"
+#include "runtime/LowerMotion.h"
 
 namespace AnimationInjector::PlayerHooks {
 
@@ -71,6 +72,13 @@ struct Notify {
         if (EventSuppression::Consume(actor, a_event)) {
             // The vanilla attack of this event never plays: the attack data the engine writes for it goes.
             AttackDataLayer::NoteKept(actor);
+            Actions::CommitEventTrigger(captured);
+            ActionLinks::ObserveEvent(actor->GetHandle(), a_event);
+            EventRegistry::ObserveSent(actor, a_event);
+            return true;
+        }
+        // A lower action's moveStop: kept from the graph below (runtime/MoveHold.h), heard as a blocked event is.
+        if (LowerMotion::KeepsMoveEvent(actor->GetFormID(), a_event)) {
             Actions::CommitEventTrigger(captured);
             ActionLinks::ObserveEvent(actor->GetHandle(), a_event);
             EventRegistry::ObserveSent(actor, a_event);

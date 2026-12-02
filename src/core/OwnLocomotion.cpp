@@ -564,7 +564,7 @@ RE::hkbNode* Switch(RE::hkbBehaviorGraph* graph, RE::hkbNode* mod, RE::hkbNode* 
     return node;
 }
 
-bool FullBodyArms(RE::hkbBehaviorGraph* graph, RE::hkbNode* armPose, RE::hkbNode* readied,
+bool FullBodyArms(RE::hkbBehaviorGraph* graph, RE::hkbNode* armPose, RE::hkbNode* readied, RE::hkbNode* blend,
     const std::function<bool(std::size_t)>& room) {
     const auto fail = [](const std::string& reason) {
         logger::warn(
@@ -598,6 +598,19 @@ bool FullBodyArms(RE::hkbBehaviorGraph* graph, RE::hkbNode* armPose, RE::hkbNode
     logger::info("[Tree] H2H use=\"own\" (arms): state '{}' of H2H_SprintPoseBehavior H2H_LocomotionPose -> "
                  "1HM_Readied_MSG; unarmed moves with the whole body",
         state->name.c_str() ? state->name.c_str() : "?");
+    // The arms child's world from model (OwnLocomotion.h).
+    if (blend && NodeFactory::SameVTable(blend, RE::VTABLE_hkbBlenderGenerator)) {
+        auto& children = reinterpret_cast<Havok::BlenderGeneratorLayout*>(blend)->children;
+        int written = 0;
+        if (children._data && children._size > 0 && children._size <= 8)
+            for (int i = 0; i < children._size; ++i)
+                if (auto* c = children._data[i]; c && c->worldFromModelWeight == 0.0f) {
+                    c->worldFromModelWeight = 1.0f;
+                    ++written;
+                }
+        logger::info("[Tree] H2H_1HM_Readied_Blend: worldFromModelWeight 1 written on {} children", written);
+    } else
+        logger::warn("[Tree] H2H_1HM_Readied_Blend was not found; worldFromModelWeight written on 0 children");
     return true;
 }
 

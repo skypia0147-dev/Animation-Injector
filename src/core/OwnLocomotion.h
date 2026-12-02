@@ -109,7 +109,12 @@ Built BuildBlock(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacte
 // 1HM_Readied_MSG itself (`readied`, through a Switch): while moving both children give the locomotion pose, so the arms are the
 // file's. Standing, sprinting and first person keep their generators. `armPose` is H2H_SprintPoseBehavior. False (and
 // a warning, nothing changed) when the nodes are not as expected.
-bool FullBodyArms(RE::hkbBehaviorGraph* graph, RE::hkbNode* armPose, RE::hkbNode* readied,
+//
+// `blend` is H2H_1HM_Readied_Blend. Its arms child has worldFromModelWeight 0 and now plays the locomotion too: with
+// bAnimationDriven on the engine computed no root motion for an unarmed player (12-02: 0 calls in 4 turns, 1HM 172
+// in each), so the child gets the weight 1 of the other one (12-03: root motion in every unarmed turn, the actor
+// moves 45 in one as 1HM does 43.5).
+bool FullBodyArms(RE::hkbBehaviorGraph* graph, RE::hkbNode* armPose, RE::hkbNode* readied, RE::hkbNode* blend,
     const std::function<bool(std::size_t)>& room);
 
 }  // namespace AnimationInjector::OwnLocomotion

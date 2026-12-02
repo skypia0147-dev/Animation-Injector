@@ -5,6 +5,7 @@
 #include "runtime/EventRegistrySpec.h"
 #include "runtime/GaitShare.h"
 #include "runtime/LadderSpec.h"
+#include "runtime/MoveHold.h"
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -189,6 +190,38 @@ int main() {
         Check(Rejected(R"(<Locomotion>text</Locomotion>)"), "text in Locomotion");
         Check(Rejected(""), "a file with nothing is still rejected");
 
+        // Playback speeds: clips of one blend keep the ratio of their speeds from a stop to a sprint (12-02).
+        for (float from = 0.0f; from < 600.0f; from += 7.3f) {
+            const float left = Gait::PlayRate(from + 13.6f, 52.9f) / Gait::PlayRate(from, 52.9f);
+            const float back = Gait::PlayRate(from + 13.6f, 44.8f) / Gait::PlayRate(from, 44.8f);
+            const float run = Gait::PlayRate(from + 13.6f, 351.0f) / Gait::PlayRate(from, 351.0f);
+            Check(Near(left, back) && Near(left, run), "the rates of a blend's clips rise by one factor");
+        }
+        Check(Near(Gait::PlayRate(105.8f, 52.9f), 2.0f) && Gait::PlayRate(0.0f, 351.0f) > 0.0f,
+            "the rate is Speed over the file's, and stays above 0");
+        // A clip goes the way its blend's sync asked for, whatever its rate became since (12-02, unarmed left and right).
+        for (const float fileSpeed : {121.9f, 219.2f, 52.9f})
+            for (float last = 0.0f; last < 400.0f; last += 14.4f)
+                for (const float now : {last + 14.4f, last, 0.0f}) {
+                    const float way = 0.86f;  // seconds of the clip, nearly a cycle
+                    const float step = way / Gait::PlayRate(last, fileSpeed) * Gait::StepScale(last, now);
+                    Check(Near(step * Gait::PlayRate(now, fileSpeed), way), "a synced clip goes the way it was asked");
+                }
+        Check(Near(Gait::StepScale(200.0f, 200.0f), 1.0f), "a steady speed leaves the step");
+        // The locomotion under a lower action (runtime/MoveHold.h).
+        MoveHold hold;
+        Check(!hold.Stop() && !hold.Start() && hold.Done(), "without a hold both events pass");
+        hold.Begin(342.0f);
+        Check(!hold.Start(), "a moveStart without a kept moveStop passes");
+        Check(hold.Stop() && hold.kept, "a moveStop is kept");
+        hold.Begin(0.0f);
+        Check(Near(hold.speed, 342.0f), "another action over a kept moveStop keeps the speed");
+        hold.holding = false;
+        Check(!hold.Done() && hold.Start() && hold.Done(), "the moveStart after it cancels it");
+        hold.Begin(100.0f);
+        Check(Near(hold.speed, 100.0f) && hold.Stop() && hold.Start() && !hold.Done(),
+            "both in the action cancel, and the hold stays");
+        Check(hold.Stop(), "and the next moveStop is kept");
         // The gait (runtime/GaitShare.h). Walk speed 80, run 350 (forward) and 195 (backward).
         {
             using namespace Gait;

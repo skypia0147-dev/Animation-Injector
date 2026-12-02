@@ -34,6 +34,8 @@
 //   movement  while it comes in and plays, bAnimationDriven is on and the actor moves by the clip's root motion
 //             (runtime/LowerMotion.h); as it starts to leave, both are given back (bAnimationDriven only if this turned
 //             it on) and the keys move the actor while the legs blend out. The upper layer's standing is off.
+//             Begun while moving, the locomotion below goes on as it was meanwhile and its moveStop is kept from the
+//             graph (runtime/MoveHold.h).
 //   footsteps the locomotion's foot events under its legs do not reach the actor's handling at weight 0.5 or more.
 //   end       as a full-body action's: it starts blending out at its Exit time (the clip holding its last pose); the
 //             other parts start earlier so that they are gone by then.

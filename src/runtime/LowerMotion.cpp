@@ -1,6 +1,7 @@
 #include "runtime/LowerMotion.h"
 #include "runtime/PairMotionMath.h"
 
+#include <atomic>
 #include <mutex>
 #include <numbers>
 #include <unordered_map>
@@ -20,6 +21,9 @@ struct Playing {
 std::mutex g_lock;
 std::unordered_map<int, Clip> g_clips;             // by action, read once
 std::unordered_map<RE::FormID, Playing> g_actors;  // the actors a lower action weighs on
+std::unordered_map<RE::FormID, MoveHold> g_holds;  // the actors whose locomotion is kept
+std::atomic_int g_holdCount{0};
+void CountHolds() { g_holdCount.store(static_cast<int>(g_holds.size()), std::memory_order_release); }
 
 std::string Lower(std::string_view s) {
     std::string out(s);
@@ -115,9 +119,62 @@ bool DropsFootEvent(RE::FormID actor, std::string_view event) {
     return std::find(clip->events.begin(), clip->events.end(), lowered) == clip->events.end();
 }
 
+void HoldMove(RE::FormID actor, float speed) {
+    std::scoped_lock guard(g_lock);
+    g_holds[actor].Begin(speed);
+    CountHolds();
+}
+
+void ReleaseMove(RE::FormID actor) {
+    if (g_holdCount.load(std::memory_order_acquire) <= 0) return;
+    std::scoped_lock guard(g_lock);
+    const auto it = g_holds.find(actor);
+    if (it == g_holds.end()) return;
+    it->second.holding = false;
+    if (it->second.Done()) g_holds.erase(it);
+    CountHolds();
+}
+
+bool TakeMoveStop(RE::FormID actor) {
+    if (g_holdCount.load(std::memory_order_acquire) <= 0) return false;
+    std::scoped_lock guard(g_lock);
+    const auto it = g_holds.find(actor);
+    if (it == g_holds.end()) return false;
+    const bool kept = it->second.kept;
+    g_holds.erase(it);
+    CountHolds();
+    return kept;
+}
+
+bool KeepsMoveEvent(RE::FormID actor, const RE::BSFixedString& event) {
+    if (g_holdCount.load(std::memory_order_acquire) <= 0) return false;
+    static const RE::BSFixedString start{"moveStart"}, stop{"moveStop"};
+    const bool stops = event == stop;
+    if (!stops && event != start) return false;
+    std::scoped_lock guard(g_lock);
+    const auto it = g_holds.find(actor);
+    if (it == g_holds.end()) return false;
+    const bool keeps = stops ? it->second.Stop() : it->second.Start();
+    if (it->second.Done()) g_holds.erase(it);
+    CountHolds();
+    if (keeps) logger::debug("[LowerMotion] {:08X} {} kept from the graph", actor, event.c_str());
+    return keeps;
+}
+
+bool HeldSpeed(RE::FormID actor, float& speed) {
+    if (g_holdCount.load(std::memory_order_acquire) <= 0) return false;
+    std::scoped_lock guard(g_lock);
+    const auto it = g_holds.find(actor);
+    if (it == g_holds.end() || !it->second.holding) return false;
+    speed = it->second.speed;
+    return true;
+}
+
 void Reset() {
     std::scoped_lock guard(g_lock);
     g_actors.clear();
+    g_holds.clear();
+    CountHolds();
 }
 
 }  // namespace AnimationInjector::LowerMotion

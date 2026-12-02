@@ -1,12 +1,15 @@
 #include "core/LocomotionDrive.h"
 #include "core/NodeFactory.h"
 #include "runtime/LadderSpec.h"
+#include "runtime/LowerMotion.h"
 #include "runtime/TdmMovement.h"
 
 #include <atomic>
 #include <cmath>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
+#include <unordered_map>
 
 namespace AnimationInjector::LocomotionDrive {
 namespace {
@@ -300,6 +303,41 @@ std::string Lower(std::string_view s) {
 // A split blender was bound (Rebind / RebindWalk): until then no actor has a graph to step.
 std::atomic_bool g_anySplit{false};
 
+// The graphs whose rates changed since their last update (Gait::StepScale): the Speed of that update and the one
+// written since. An update marks its entry used, and the next step moves `last` on or drops the entry.
+struct RateChange {
+    float last = 0.0f, now = 0.0f;
+    std::atomic_bool used{false};
+};
+std::shared_mutex g_changeLock;
+std::unordered_map<const RE::hkbCharacter*, RateChange> g_changes;
+std::atomic_int g_changeCount{0};
+void NoteRates(const RE::hkbCharacter* character, float before, float now) {
+    std::unique_lock guard(g_changeLock);
+    const auto [it, added] = g_changes.try_emplace(character);
+    auto& c = it->second;
+    if (added)
+        c.last = before;
+    else if (c.used.load(std::memory_order_relaxed))
+        c.last = c.now;
+    c.now = now;
+    c.used.store(false, std::memory_order_relaxed);
+    g_changeCount.store(static_cast<int>(g_changes.size()), std::memory_order_release);
+}
+void SettleRates(const RE::hkbCharacter* character) {
+    if (g_changeCount.load(std::memory_order_acquire) <= 0) return;
+    std::unique_lock guard(g_changeLock);
+    const auto it = g_changes.find(character);
+    if (it == g_changes.end() || !it->second.used.load(std::memory_order_relaxed)) return;
+    g_changes.erase(it);
+    g_changeCount.store(static_cast<int>(g_changes.size()), std::memory_order_release);
+}
+void ClearRates() {
+    std::unique_lock guard(g_changeLock);
+    g_changes.clear();
+    g_changeCount.store(0, std::memory_order_release);
+}
+
 // The graph's rate variables, written when the actor's Speed (or a file speed) changed since they were last written.
 // The stamp is the Speed written plus 10000 per file speed generation. A Speed within kRateSlack of the one written
 // keeps the rates: an NPC following a path wavers by fractions of a unit from frame to frame, and each write is one
@@ -311,12 +349,15 @@ void Rates(RE::BShkbAnimationGraph* graph, float speed) {
     if (!graph->GetGraphVariableFloat(stampName, old)) return;  // no bound clip in this graph
     const float base = 10000.0f * static_cast<float>(g_generation.load(std::memory_order_relaxed));
     if (old >= base && old < base + 10000.0f &&
-        std::fabs(speed - (old - base)) <= std::max(kRateSlackMin, kRateSlack * speed))
+        std::fabs(speed - (old - base)) <= std::max(kRateSlackMin, kRateSlack * speed)) {
+        SettleRates(std::addressof(graph->characterInstance));
         return;
+    }
     const auto view = g_rateView.load();
     if (!view) return;
-    for (const auto& r : *view)
-        graph->SetGraphVariableFloat(r.name, std::clamp(speed / r.fileSpeed, kMinRate, kMaxRate));
+    // Never written before (0): the clips played at no Speed of ours.
+    if (old >= 10000.0f) NoteRates(std::addressof(graph->characterInstance), std::fmod(old, 10000.0f), speed);
+    for (const auto& r : *view) graph->SetGraphVariableFloat(r.name, Gait::PlayRate(speed, r.fileSpeed));
     graph->SetGraphVariableFloat(stampName, speed + base);
 }
 
@@ -373,8 +414,14 @@ struct UpdateAnimation {
             if (!hasSpeed && !graph->GetGraphVariableFloat(speedName, graphSpeed)) continue;
             float axis = actorSampled;  // vanilla's axis, for the split turned off
             if (!hasSampled) graph->GetGraphVariableFloat(sampled, axis);
+            // Under a lower action the locomotion goes on as it was (runtime/MoveHold.h): its Speed, gait and Direction.
+            float heldSpeed = 0.0f;
+            const bool kept = LowerMotion::HeldSpeed(actor->GetFormID(), heldSpeed);
+            if (kept) graphSpeed = heldSpeed;
             float next = value;
-            if (enabled) {
+            if (kept) {
+                if (enabled) Rates(graph.get(), graphSpeed);
+            } else if (enabled) {
                 Rates(graph.get(), graphSpeed);
                 const auto* state = actor->AsActorState();
                 const bool running = state->actorState1.running || state->IsSprinting();
@@ -398,7 +445,7 @@ struct UpdateAnimation {
             // straight side in one frame (front-left 0.875 -> left 0.75, 11-15), switching the direction blend from
             // one ladder to another while the stop's cross-fade still shows it. Moving, it follows Direction at once.
             float held = 0.0f, graphDirection = now;
-            if (graph->GetGraphVariableFloat(heldDirection, held) &&
+            if (!kept && graph->GetGraphVariableFloat(heldDirection, held) &&
                 (hasDirection || graph->GetGraphVariableFloat(direction, graphDirection))) {
                 float nextDirection = enabled && graphSpeed <= 0.0f ? held : graphDirection;
                 if (enabled) {
@@ -432,7 +479,23 @@ struct PlayerUpdateAnimation {
 };
 }  // namespace
 
-void SetEnabled(bool on) { g_enabled.store(on); }
+void SetEnabled(bool on) {
+    g_enabled.store(on);
+    if (!on) ClearRates();
+}
+
+float StepScale(const RE::hkbClipGenerator* clip, const RE::hkbCharacter* character) {
+    if (g_changeCount.load(std::memory_order_acquire) <= 0 || !clip || !character) return 1.0f;
+    // A split's clip: LocomotionSplit's copies are named <source>_AIw.., _AIr.. and _AIS.. (stance).
+    const char* name = clip->name.c_str();
+    const char* tag = name ? std::strstr(name, "_AI") : nullptr;
+    if (!tag || (tag[3] != 'w' && tag[3] != 'r' && tag[3] != 'S') || !IsRateBinding(clip)) return 1.0f;
+    std::shared_lock guard(g_changeLock);
+    const auto it = g_changes.find(character);
+    if (it == g_changes.end()) return 1.0f;
+    it->second.used.store(true, std::memory_order_relaxed);
+    return Gait::StepScale(it->second.last, it->second.now);
+}
 
 void ResetOnLoad() {
     {
@@ -444,6 +507,7 @@ void ResetOnLoad() {
         std::scoped_lock guard(g_engineLock);
         g_engineTurns.clear();
     }
+    ClearRates();
     g_pivot = Pivot{};
 }
 

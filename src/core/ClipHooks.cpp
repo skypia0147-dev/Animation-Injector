@@ -157,6 +157,14 @@ struct Activate {
     static inline REL::Relocation<decltype(thunk)> func;
 };
 
+// A split's walk and run clips: the way the blend's sync asked for (core/LocomotionDrive.h StepScale).
+struct Update {
+    static void thunk(RE::hkbClipGenerator* a_this, const RE::hkbContext& a_ctx, float a_step) {
+        func(a_this, a_ctx, a_step * LocomotionDrive::StepScale(a_this, a_ctx.character));
+    }
+    static inline REL::Relocation<decltype(thunk)> func;
+};
+
 // Baseline observation uses participant identities captured under the graph lock.
 void ObservePair(RE::BSSynchronizedClipGenerator* node, const RE::hkbContext& context, bool exiting) {
     if (node) NativePairAlignment::Observe(*node, context, exiting);
@@ -234,8 +242,9 @@ void InstallActivation() {
     installed = true;
     REL::Relocation<std::uintptr_t> vtbl{RE::VTABLE_hkbClipGenerator[0]};
     Activate::func = vtbl.write_vfunc(0x4, Activate::thunk);
-    logger::info(
-        "[Clip] hkbClipGenerator Activate hooked after every plugin (previous target {:X})", Activate::func.address());
+    Update::func = vtbl.write_vfunc(0x5, Update::thunk);
+    logger::info("[Clip] hkbClipGenerator Activate and Update hooked after every plugin (previous targets {:X}, {:X})",
+        Activate::func.address(), Update::func.address());
 }
 
 }  // namespace AnimationInjector::ClipHooks

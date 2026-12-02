@@ -775,6 +775,7 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
     // 1HM_Behavior's H2H_SprintPoseBehavior and 1HM_Readied_MSG (OwnLocomotion::FullBodyArms).
     RE::hkbNode* armPose = nullptr;
     RE::hkbNode* readied = nullptr;
+    RE::hkbNode* readiedBlend = nullptr;       // H2H_1HM_Readied_Blend
     RE::hkbBehaviorGraph* armGraph = nullptr;  // the graph they are in
     const bool anyOwn = locomotion.AnyOwnTree();
     std::vector<AnimData::ClipCopy> copies;
@@ -895,6 +896,8 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
                     armGraph = graph;
                 } else if (_stricmp(n, "1HM_Readied_MSG") == 0)
                     readied = node;
+                else if (_stricmp(n, "H2H_1HM_Readied_Blend") == 0)
+                    readiedBlend = node;
             }
             // Behavior references lead into other graphs; those graphs are walked on their own.
             if (NodeFactory::SameVTable(node, RE::VTABLE_hkbBehaviorReferenceGenerator)) continue;
@@ -1046,7 +1049,7 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
     // Unarmed's own tree shows on the whole body: after the loop, as 1HM_Behavior may come before the locomotion graph.
     if (unarmedTree)
         OwnLocomotion::FullBodyArms(
-            armGraph, armPose, readied, [&](std::size_t nodes) { return room(armGraph, nodes); });
+            armGraph, armPose, readied, readiedBlend, [&](std::size_t nodes) { return room(armGraph, nodes); });
     if (!copies.empty()) AnimData::QueueCopies(std::move(copies));
     logger::info("[Locomotion] {} of {} blenders split ({} rebuilt as vanilla first), {} clips; axis on {} (direction "
                  "held on {}); rates follow the speed on {} clips ({} of dedicated files), fixed on {}; {} declared "

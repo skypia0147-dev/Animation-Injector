@@ -32,4 +32,26 @@ inline float NextShare(float share, bool running, float speed, float walkSpeed, 
     return std::fabs(next - target) < 0.002f ? target : next;
 }
 
+// A bound clip's playback speed: the actor's Speed over the file's own ground speed. The limits are on the Speed, the
+// same for every clip, never on a clip's own rate: the clips of one direction blend are synced, Havok steps each by the
+// playback speeds of the frame before, and clips whose rates rise by different factors in a frame drift apart. A clip
+// that got ahead of the blend's leader was stepped a whole cycle forward, every frame, and sent its foot events each
+// time (12-02, a turn action ending: 1HM WalkBackwardLeft, 44.8/s, rose 0.1 -> 0.303 while WalkLeft, 52.9/s, rose 0.1 ->
+// 0.256, about 40 foot sounds in 0.2 s; the rates were held at 0.1 one by one).
+inline constexpr float kMinRateSpeed = 5.0f, kMaxRateSpeed = 3500.0f;
+inline float PlayRate(float speed, float fileSpeed) {
+    return std::clamp(speed, kMinRateSpeed, kMaxRateSpeed) / fileSpeed;
+}
+
+// What a bound clip's timestep is multiplied by in an update whose Speed was written `now`, `last` the Speed of the
+// update before. The sync of a direction blend works out a clip's timestep as the way it has to go over the playback
+// speed of the update before, and the clip goes that timestep at the new one: with the rates rising every frame each
+// clip went past its place, and to reach it again it was sent nearly a whole cycle on, in every frame until the rates
+// were steady (12-02, unarmed left and right: 208 of 208 such steps were one cycle or less at the rate before, 57 of
+// them more at the new one, about 30..49 foot events in 0.25 s). Multiplied, the clip goes the way it was asked to.
+// The uniform limits above are what make one factor right for every clip.
+inline float StepScale(float last, float now) {
+    return std::clamp(last, kMinRateSpeed, kMaxRateSpeed) / std::clamp(now, kMinRateSpeed, kMaxRateSpeed);
+}
+
 }  // namespace AnimationInjector::Gait

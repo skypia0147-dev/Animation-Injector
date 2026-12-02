@@ -369,6 +369,13 @@ void BeginOut(Entry& e, Layer& l, const char* why, RE::Actor* actor) {
         l.action >= 0 ? Actions::Spec(l.action).id : "?", why, l.w);
 }
 void GiveBackDriven(RE::Actor* actor, Entry& e);
+// The moveStop a lower action kept from the graph (runtime/MoveHold.h), sent now: the actor did not move on.
+void GiveBackMoveStop(RE::FormID id, RE::Actor* actor) {
+    if (!LowerMotion::TakeMoveStop(id) || !actor || !actor->Is3DLoaded()) return;
+    static const RE::BSFixedString stop{"moveStop"};
+    logger::debug("[Part] {:08X} the kept moveStop is sent", id);
+    actor->NotifyAnimationGraph(stop);
+}
 // `actor`: null for an actor gone or unloaded (its layers are not written). The graph variables a lower action set and
 // its LowerMotion entry are handed back even then, through the entry's handle and `id`: left behind, the motion would
 // move the actor again when it comes back, and bAnimationDriven / bAllowRotation would stay on in its graph.
@@ -382,6 +389,7 @@ void EndAtOnce(RE::FormID id, RE::Actor* actor, Entry& e, const char* why) {
         SetLowerRotate(owner.get(), l, false);
         if (i == kLowerLayer) {
             LowerMotion::Clear(id);
+            GiveBackMoveStop(id, owner.get());
             if (owner)
                 GiveBackDriven(owner.get(), e);
             else
@@ -505,6 +513,9 @@ void DriveLower(RE::Actor* actor, Entry& e, float delta) {
             const float a = direction * 2.0f * std::numbers::pi_v<float>;
             l.carry = {speed * std::sin(a), speed * std::cos(a), 0.0f};
             l.carried = true;
+            // Moving as it began: the locomotion below keeps moving (the upper body's pose). At a stand the engine's
+            // own moveStart and moveStop go on reaching it.
+            if (speed > 1.0f) LowerMotion::HoldMove(actor->GetFormID(), speed);
             logger::debug("[Part] {:08X} lower '{}' carries ({:.0f}, {:.0f})/s", actor->GetFormID(),
                 Actions::Spec(l.action).id, l.carry.x, l.carry.y);
         }
@@ -516,6 +527,11 @@ void DriveLower(RE::Actor* actor, Entry& e, float delta) {
     }
     LowerMotion::Clear(actor->GetFormID());
     GiveBackDriven(actor, e);
+    LowerMotion::ReleaseMove(actor->GetFormID());
+    // With a movement key held the moveStart is coming and cancels the kept moveStop; until the legs have blended out
+    // it is waited for (an NPC's has no key to see).
+    const bool moving = !e.player || InputSink::Get()->AnyMoveInput();
+    if (!moving || l.phase == Phase::kIdle) GiveBackMoveStop(actor->GetFormID(), actor);
 }
 
 // The time its transitions read: a loop's counts each cycle (ActionRunner's, moving charge 10-30).
