@@ -520,6 +520,12 @@ void DriveLower(RE::Actor* actor, Entry& e, float delta) {
                 Actions::Spec(l.action).id, l.carry.x, l.carry.y);
         }
         LowerMotion::Set(actor->GetFormID(), l.action, l.elapsed, l.elapsed - delta, l.w, l.carry);
+        // The player lets go of the movement keys: it stops, so the locomotion below does too (12-03 user report: a
+        // turn played as a stop at a stand while the upper body ran on until it ended). The kept moveStop goes now.
+        if (e.player && !InputSink::Get()->AnyMoveInput()) {
+            LowerMotion::ReleaseMove(actor->GetFormID());
+            GiveBackMoveStop(actor->GetFormID(), actor);
+        }
         bool on = false;
         if (!e.drove && actor->GetGraphVariableBool(driven, on) && !on && actor->SetGraphVariableBool(driven, true))
             e.drove = true;

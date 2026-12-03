@@ -7,7 +7,8 @@
 // upper body blended with the idle in every weapon's turn; 1HM at about 200 ms, as the lower clip took the movement).
 // So while the lower action comes in and plays, the locomotion keeps the Speed it began with and moveStop is kept from
 // the graph. Afterwards the actor moves by its own again: the kept moveStop and the moveStart that follows it cancel
-// out (the graph never left its locomotion), and an actor that stands still gets the moveStop.
+// out (the graph never left its locomotion), and an actor that stands still gets the moveStop. A player who lets go of
+// the movement keys while it plays stops then: the hold ends and the kept moveStop goes (runtime/PartRunner DriveLower).
 namespace AnimationInjector {
 
 struct MoveHold {
