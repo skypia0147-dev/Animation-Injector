@@ -21,6 +21,8 @@ struct FrameworkSettings {
     // [Input] Press kinds of starts (runtime/PressKinds.h), in seconds.
     float pressHoldTime = 0.2f;
     float pressDoubleWindow = 0.25f;
+    // [Locomotion] The SpeedMult the run's playback speed follows up to (runtime/GaitShare.h RateSpeed).
+    float maxRateSpeedMult = 100.0f;
     // [Camera]
     float switchZoom = 0.5f;  // third-person zoom of a first-person start before any zoom of the player's was seen
     // [Compatibility]

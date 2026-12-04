@@ -208,6 +208,12 @@ int main() {
                     Check(Near(step * Gait::PlayRate(now, fileSpeed), way), "a synced clip goes the way it was asked");
                 }
         Check(Near(Gait::StepScale(200.0f, 200.0f), 1.0f), "a steady speed leaves the step");
+        // A speed buff past the cap does not speed the run up (1.1.5): the walk and slowdowns follow the Speed.
+        Check(Near(Gait::RateSpeed(525.0f, 150.0f, 100.0f, 1.0f), 350.0f), "a buffed run plays at its unbuffed rate");
+        Check(Near(Gait::RateSpeed(120.0f, 150.0f, 100.0f, 0.0f), 120.0f), "a buffed walk follows the Speed");
+        Check(Near(Gait::RateSpeed(280.0f, 80.0f, 100.0f, 1.0f), 280.0f), "a slowed run follows the Speed");
+        Check(Near(Gait::RateSpeed(525.0f, 150.0f, 1000.0f, 1.0f), 525.0f), "a large cap follows every buff");
+        Check(Near(Gait::RateSpeed(450.0f, 200.0f, 100.0f, 0.5f), 300.0f), "a mix takes the gait's share of the buff");
         // The locomotion under a lower action (runtime/MoveHold.h).
         MoveHold hold;
         Check(!hold.Stop() && !hold.Start() && hold.Done(), "without a hold both events pass");

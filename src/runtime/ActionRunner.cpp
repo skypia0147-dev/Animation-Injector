@@ -284,8 +284,10 @@ bool ActionRunner::RequestImpl(const RE::BSFixedString* ground, const RE::BSFixe
     if (Signals::SignalOf(_idx) >= 0) Signals::Touch(p);
     BeginAirPhysics(airRoute);
     LogAirPhysics(AirPhase::kBeforeEntry);
-    logger::debug("[{}] EntryRoute={} event='{}'", spec.id, airRoute ? "air" : "ground", enterEvent);
-    const bool ok = p->NotifyAnimationGraph(ground ? (airRoute ? *air : *ground) : Fixed(enterEvent));
+    // A transition sends its own enter event (shared per destination, runtime/FlowLinkRoutes.h), not the action's.
+    const RE::BSFixedString& sent = ground ? (airRoute ? *air : *ground) : Fixed(enterEvent);
+    logger::debug("[{}] EntryRoute={} event='{}'", spec.id, airRoute ? "air" : "ground", sent.c_str());
+    const bool ok = p->NotifyAnimationGraph(sent);
     LogAirPhysics(AirPhase::kAfterEntry);
     logger::debug("[{}] request variant {}('{}') notify={} attackState={} actor {:08X}", spec.id, variant,
         spec.clips[variant].tag, ok, atk, p->GetFormID());

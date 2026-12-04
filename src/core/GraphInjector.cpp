@@ -17,6 +17,7 @@
 #include "core/OwnLocomotion.h"
 #include "core/LocomotionSplit.h"
 #include "core/UpperLayer.h"
+#include "core/StringPoolWatch.h"
 #include <atomic>
 #include <bit>
 #include <format>
@@ -1072,6 +1073,9 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
         if (src.paired.enabled || src.rig != spec.rig || src.clips.size() != 1) continue;
         const auto& link = src.links[linkIndex];
         const int event = InjectEvent(graph, link.enterEvent.c_str());
+        // Transitions with the same destination, blend and self-ness share one event (runtime/FlowLinkRoutes.h).
+        if (event >= 0 && std::any_of(entries.begin(), entries.end(), [&](const Entry& e) { return e.event == event; }))
+            continue;
         const float seconds = link.blend >= 0 ? link.blend : enterBlend;
         auto* effect = SharedLinkEffect(effects.enter, seconds, 1);
         if (event < 0 || !effect) return fail("transition entry unavailable");
@@ -1785,6 +1789,10 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
             if (src.paired.enabled || src.clips.size() != 1) continue;
             const auto& link = src.links[linkIndex];
             const int event = InjectEvent(graph, link.enterEvent.c_str());
+            // Transitions with the same destination, blend and self-ness share one event (runtime/FlowLinkRoutes.h).
+            if (event >= 0 && std::any_of(entries.begin(), entries.end(),
+                                  [&](const PendingEntry& e) { return e.link && e.event == event; }))
+                continue;
             const float seconds = link.blend >= 0 ? link.blend : spec.enterBlend >= 0 ? spec.enterBlend : 0.0f;
             auto* eff = SharedLinkEffect(entry.transition, seconds, 1);
             if (event >= 0 && eff) {
@@ -2012,16 +2020,19 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
             static_cast<std::int16_t>(TransitionInfo::kIsLocalWildcard | TransitionInfo::kDisableCondition), prio);
         wild->transitions.push_back(ti);
     }
-    // Each ordinary link has its own event; a link with its own blend gets an immutable effect shared by every link
-    // with that blend (SharedLinkEffect). Never mutate the destination's effect while another actor blends through it.
-    if (!spec.paired.enabled && n == 1)
+    // Ordinary links into this action with the same blend and self-ness share one event (runtime/FlowLinkRoutes.h);
+    // a link with its own blend gets an immutable effect shared by every link with that blend (SharedLinkEffect).
+    // Never mutate the destination's effect while another actor blends through it.
+    if (!spec.paired.enabled && n == 1) {
+        std::vector<int> linked;
         for (const auto& [source, linkIndex] : Actions::IncomingLinks(a_actionIdx)) {
             const auto& from = Actions::Spec(source);
             if (from.paired.enabled || from.clips.size() != 1) continue;
             const auto& link = from.links[linkIndex];
             const auto& name = a_airRoute ? link.airEnterEvent : link.enterEvent;
             const int event = InjectEvent(a_graph, name.c_str());
-            if (event < 0) continue;
+            if (event < 0 || std::find(linked.begin(), linked.end(), event) != linked.end()) continue;
+            linked.push_back(event);
             auto* effect = enterEff;
             if (link.blend >= 0) {
                 effect = SharedLinkEffect(eff.enter, link.blend, 1);
@@ -2036,6 +2047,7 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
                 prio);
             wild->transitions.push_back(edge);
         }
+    }
     res.injected = true;
     Publish(res);
     loading.Ready();
@@ -2454,6 +2466,8 @@ HkbSymbolIdMap* SymbolHook(RE::hkbBehaviorGraph* a_master, const RE::BSScrapArra
     }
     // Every third-person character project shares that pass's bone mask: its skeleton is checked against it once.
     if (eventRig == PairedRig::Kind::kCharacter && !firstPersonPath) LocomotionSplit::CheckMask(a_character);
+    // The engine looks our names up in its string pool right after this: a damaged bucket is logged first.
+    if (actionProject && Actions::Count() > 0) StringPoolWatch::Check(a_path);
     const auto forwardStart = ProfileClock::now();
     auto* result = _origSymbol(a_master, a_graphs, a_path, a_character, a_ev, a_var);
     const double forwardMs = ElapsedMs(forwardStart);

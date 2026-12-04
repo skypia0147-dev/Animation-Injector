@@ -1,4 +1,5 @@
 #include "core/LocomotionDrive.h"
+#include "Settings.h"
 #include "core/NodeFactory.h"
 #include "runtime/InputSink.h"
 #include "runtime/LadderSpec.h"
@@ -399,7 +400,8 @@ struct UpdateAnimation {
         const auto activeIndex = manager->GetRuntimeData().activeGraph;
         std::uint32_t index = 0;
         bool read = false, hasSpeed = false, hasDirection = false, hasSampled = false;
-        float speed = 0.0f, now = 0.0f, actorSampled = 0.0f;
+        float speed = 0.0f, now = 0.0f, actorSampled = 0.0f, speedMult = 100.0f;
+        const float cap = FrameworkSettings::Get().maxRateSpeedMult;
         for (auto& graph : manager->graphs) {
             const bool active = index++ == activeIndex;
             if (!graph) continue;
@@ -410,6 +412,8 @@ struct UpdateAnimation {
                 hasSpeed = actor->GetGraphVariableFloat(speedName, speed);
                 hasDirection = actor->GetGraphVariableFloat(direction, now);
                 hasSampled = actor->GetGraphVariableFloat(sampled, actorSampled);
+                if (const auto* values = actor->AsActorValueOwner())
+                    speedMult = values->GetActorValue(RE::ActorValue::kSpeedMult);
             }
             float graphSpeed = speed;
             if (!hasSpeed && !graph->GetGraphVariableFloat(speedName, graphSpeed)) continue;
@@ -420,10 +424,10 @@ struct UpdateAnimation {
             const bool kept = LowerMotion::HeldSpeed(actor->GetFormID(), heldSpeed);
             if (kept) graphSpeed = heldSpeed;
             float next = value;
+            float share = (std::clamp(value, kMinAxis, kRunAxis) - kMinAxis) / (kRunAxis - kMinAxis);
             if (kept) {
-                if (enabled) Rates(graph.get(), graphSpeed);
+                if (enabled) Rates(graph.get(), Gait::RateSpeed(graphSpeed, speedMult, cap, share));
             } else if (enabled) {
-                Rates(graph.get(), graphSpeed);
                 const auto* state = actor->AsActorState();
                 bool running = state->actorState1.running || state->IsSprinting();
                 // A gamepad keeps the running state and sets the Speed by the stick's tilt (12-04 user report: a
@@ -431,9 +435,9 @@ struct UpdateAnimation {
                 // running floor 0.25 and the upper body is the run's while they mix). While the player tilts the
                 // stick the gait follows the Speed as a walk's does; the running rule is left for the stop.
                 if (running && actor->IsPlayerRef() && InputSink::Get()->StickMoving()) running = false;
-                const float share = (std::clamp(value, kMinAxis, kRunAxis) - kMinAxis) / (kRunAxis - kMinAxis);
-                next = kMinAxis + (kRunAxis - kMinAxis) *
-                                      Gait::NextShare(share, running, graphSpeed, actor->GetWalkSpeed(), delta);
+                share = Gait::NextShare(share, running, graphSpeed, actor->GetWalkSpeed(), delta);
+                next = kMinAxis + (kRunAxis - kMinAxis) * share;
+                Rates(graph.get(), Gait::RateSpeed(graphSpeed, speedMult, cap, share));
             } else
                 next = axis;
             if (next != value) graph->SetGraphVariableFloat(gait, next);

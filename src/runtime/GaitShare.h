@@ -43,6 +43,16 @@ inline float PlayRate(float speed, float fileSpeed) {
     return std::clamp(speed, kMinRateSpeed, kMaxRateSpeed) / fileSpeed;
 }
 
+// The Speed the rates are worked out from (PlayRate, StepScale): the actor's Speed less what a speed buff past `cap`
+// adds to the run (12-04, a Nexus comment: a fast run played the animation fast; the user saw the feet slide only at low
+// speeds). `speedMult` the actor's SpeedMult, `cap` the SpeedMult the run follows up to ([Locomotion]
+// fMaxRateSpeedMult), `runShare` the gait (0 walk .. 1 run): the walk and every slowdown still follow the Speed. One
+// value per actor for every clip of its graphs, as PlayRate's limits are, so the clips of a blend stay in step.
+inline float RateSpeed(float speed, float speedMult, float cap, float runShare) {
+    if (cap <= 0.0f || speedMult <= cap) return speed;
+    return speed / (1.0f + (speedMult / cap - 1.0f) * std::clamp(runShare, 0.0f, 1.0f));
+}
+
 // What a bound clip's timestep is multiplied by in an update whose Speed was written `now`, `last` the Speed of the
 // update before. The sync of a direction blend works out a clip's timestep as the way it has to go over the playback
 // speed of the update before, and the clip goes that timestep at the new one: with the rates rising every frame each

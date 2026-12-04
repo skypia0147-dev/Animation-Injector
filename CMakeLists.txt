@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(VCPKG_TARGET_TRIPLET "x64-windows-static" CACHE STRING "" FORCE)
-project(AnimationInjector VERSION 1.1.4)
+project(AnimationInjector VERSION 1.1.5)
 enable_language(RC)
 add_executable(AnimationInjectorFileLifetimeTests EXCLUDE_FROM_ALL tests/AnimationFileLifetime.cpp)
 target_include_directories(AnimationInjectorFileLifetimeTests PRIVATE tests/file_lifetime_stubs src)
@@ -389,6 +389,10 @@ target_compile_features(AnimationInjectorMailboxTests PRIVATE cxx_std_20)
 
 add_executable(AnimationInjectorFlowLinkRoutesTests EXCLUDE_FROM_ALL tests/FlowLinkRoutes.cpp)
 target_include_directories(AnimationInjectorFlowLinkRoutesTests PRIVATE src)
+
+# The engine's string pool bucket of a name (core/StringPoolWatch.h).
+add_executable(AnimationInjectorStringPoolHashTests EXCLUDE_FROM_ALL tests/StringPoolHash.cpp)
+target_include_directories(AnimationInjectorStringPoolHashTests PRIVATE src)
 
 # Exercise the actual input dispatcher with menu and device event doubles.
 add_executable(AnimationInjectorInputTests EXCLUDE_FROM_ALL tests/InputSink.cpp src/runtime/InputSink.cpp src/runtime/PressKinds.cpp src/runtime/HeldKeys.cpp)
