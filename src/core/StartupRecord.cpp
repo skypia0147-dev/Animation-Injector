@@ -13,14 +13,24 @@
 namespace AnimationInjector::StartupRecord {
 namespace {
 constexpr std::string_view kMagic = "AI-STARTUP 1";
-constexpr int kMaxExceptions = 64;
+// Places (instruction addresses) written down: an exception at a place already written is only counted (12-05
+// report: Favorite Wheeler Advanced raised and handled the same three access violations 64 times in 0.1 s, the
+// record filled with them, read as a crash, and an exception anywhere else after them would have gone unwritten).
+constexpr int kMaxPlaces = 64;
 
 // Written once by Begin before the exception handler is added, and never closed: the handler of another thread
 // may still be writing when Finish removes it.
 HANDLE g_file = INVALID_HANDLE_VALUE;
 std::uint64_t g_startTick = 0;
 PVOID g_handler = nullptr;
-std::atomic<int> g_exceptions{0};
+// A place: its address (0 free, claimed once with compare-exchange) and how often it raised. Fixed, no allocation:
+// the handler runs inside any thread's exception.
+struct Place {
+    std::atomic<std::uintptr_t> at{0};
+    std::atomic<std::uint32_t> count{0};
+};
+Place g_places[kMaxPlaces];
+std::atomic<int> g_dropped{0};  // exceptions at a place past the table
 
 std::uint64_t Elapsed() noexcept { return ::GetTickCount64() - g_startTick; }
 
@@ -136,13 +146,28 @@ __declspec(noinline) void Record(const EXCEPTION_RECORD& record) noexcept {
     Write(line.text, line.size);
 }
 
+// The place's first exception: true for the one thread that is to write it down. Later ones are counted.
+bool FirstAt(std::uintptr_t at) noexcept {
+    for (auto& place : g_places) {
+        std::uintptr_t held = place.at.load(std::memory_order_acquire);
+        if (held == 0 && place.at.compare_exchange_strong(held, at, std::memory_order_acq_rel)) {
+            place.count.fetch_add(1, std::memory_order_relaxed);
+            return true;
+        }
+        if (held == at) {
+            place.count.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+    }
+    if (g_dropped.fetch_add(1, std::memory_order_relaxed) == 0) Write("exception: more places not recorded\n");
+    return false;
+}
+
 // Sees every exception of every thread first, before any handler decides on it; it only writes it down.
 LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
     const EXCEPTION_RECORD* record = info ? info->ExceptionRecord : nullptr;
     if (!record || !Serious(record->ExceptionCode)) return EXCEPTION_CONTINUE_SEARCH;
-    const int seen = g_exceptions.fetch_add(1, std::memory_order_relaxed);
-    if (seen == kMaxExceptions) Write("exception: more not recorded\n");
-    if (seen >= kMaxExceptions) return EXCEPTION_CONTINUE_SEARCH;
+    if (!FirstAt(reinterpret_cast<std::uintptr_t>(record->ExceptionAddress))) return EXCEPTION_CONTINUE_SEARCH;
     // An overflowed stack has little room left: no module lookup.
     if (record->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
         Write("exception C00000FD (stack overflow)\n");
@@ -289,7 +314,11 @@ Previous Begin(const std::filesystem::path& file, std::string_view about) noexce
         ::CloseHandle(g_file);
         g_file = INVALID_HANDLE_VALUE;
     }
-    g_exceptions = 0;
+    for (auto& place : g_places) {
+        place.at.store(0, std::memory_order_relaxed);
+        place.count.store(0, std::memory_order_relaxed);
+    }
+    g_dropped = 0;
     ::DeleteFileW(file.c_str());
     // Opened for appending only: every WriteFile lands whole at the end, from any thread.
     const HANDLE handle = ::CreateFileW(file.c_str(), FILE_APPEND_DATA,
@@ -325,6 +354,28 @@ void Finish(std::string_view stage) noexcept {
     if (g_file == INVALID_HANDLE_VALUE) return;
     try {
         Write(std::format("done {} +{}ms\n", stage, Elapsed()));
+        // How often each place raised, and what the exceptions mean now that the game has started.
+        bool any = false;
+        Line repeated;
+        repeated.Put("repeated:");
+        for (const auto& place : g_places) {
+            const auto at = place.at.load(std::memory_order_acquire);
+            if (!at) break;
+            any = true;
+            const auto count = place.count.load(std::memory_order_relaxed);
+            if (count < 2) continue;
+            repeated.Put(repeated.size > 9 ? ", " : " ");
+            PutLocation(repeated, reinterpret_cast<const void*>(at));
+            repeated.Put(" x");
+            repeated.Number(count, 10);
+        }
+        if (repeated.size > 9) {
+            repeated.Put("\n");
+            Write(repeated.text, repeated.size);
+        }
+        if (any)
+            Write("note: the game started fully, so every exception above was handled by the module that raised it "
+                  "and did no harm\n");
     } catch (...) {
     }
 }

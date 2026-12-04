@@ -8,9 +8,9 @@
 // A launch that dies during startup with no crash log (a fail-fast such as heap corruption skips every crash
 // handler, and SKSE's guard covers only the plugin being loaded) leaves its answer to the next launch. Each stage
 // is appended to a small file as it is reached, and until the record is finished the serious exceptions of every
-// thread are appended too, as they happen. The next launch reports the stage the previous one reached and, when
-// it did not finish starting, the Windows "Application Error" records of the game since it began (faulting
-// module, exception code, offset). Win32 and the standard library only: tests/StartupRecord.cpp runs it as is.
+// thread are appended too, as they happen (each place once, Finish writes how often each raised). The next launch
+// reports the stage the previous one reached and, when it did not finish starting, the Windows "Application Error"
+// records of the game since it began (faulting module, exception code, offset). Win32 and the standard library only: tests/StartupRecord.cpp runs it as is.
 namespace AnimationInjector::StartupRecord {
 struct Previous {
     bool found = false;              // a record of an earlier launch was read

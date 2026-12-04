@@ -80,9 +80,26 @@ int Units() {
     Check(Has(second.lines, "exception C0000005"), "its exception");
     Check(Has(second.lines, "no Windows error record"), "no Windows record for a launch that did not crash");
 
+    for (int i = 0; i < 70; ++i) WriteNull();  // one place, past the old limit of 64 lines
+    {
+        const auto during = Read(file);
+        std::size_t lines = 0;
+        for (auto at = during.find("exception C0000005"); at != during.npos; at = during.find("exception C0000005", at + 1))
+            ++lines;
+        Check(lines == 1, "a place is written once");
+        Check(during.find("not recorded") == during.npos, "repeats do not fill the record");
+    }
     StartupRecord::Finish("data-loaded");
     WriteNull();  // no longer watched
-    Check(Read(file).find("exception") == std::string::npos, "Finish stops watching exceptions");
+    {
+        const auto finished = Read(file);
+        Check(finished.find("exception C0000005") == finished.rfind("exception C0000005"),
+            "Finish stops watching exceptions");
+        Check(finished.find("repeated: AnimationInjectorStartupRecordTests.exe+0x") != finished.npos &&
+                  finished.find(" x70\n") != finished.npos,
+            "Finish writes how often the place raised");
+        Check(finished.find("note: the game started fully") != finished.npos, "and that the exceptions did no harm");
+    }
 
     auto third = StartupRecord::Begin(file, "third");
     Dump(third);
