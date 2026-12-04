@@ -62,6 +62,10 @@ bool InputSink::MoveVector(float& x, float& y) const {
     return std::fabs(x) >= 0.25f || std::fabs(y) >= 0.25f;
 }
 
+bool InputSink::StickMoving() const {
+    return !(_fwd || _back || _left || _right) && std::hypot(_stickX, _stickY) > 0.01f;
+}
+
 MoveDir InputSink::CurrentMoveDir(MoveDir a_default) const {
     float x = 0.0f, y = 0.0f;
     if (_fwd) y += 1.0f;

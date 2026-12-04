@@ -1,5 +1,6 @@
 #include "core/LocomotionDrive.h"
 #include "core/NodeFactory.h"
+#include "runtime/InputSink.h"
 #include "runtime/LadderSpec.h"
 #include "runtime/LowerMotion.h"
 #include "runtime/TdmMovement.h"
@@ -424,7 +425,12 @@ struct UpdateAnimation {
             } else if (enabled) {
                 Rates(graph.get(), graphSpeed);
                 const auto* state = actor->AsActorState();
-                const bool running = state->actorState1.running || state->IsSprinting();
+                bool running = state->actorState1.running || state->IsSprinting();
+                // A gamepad keeps the running state and sets the Speed by the stick's tilt (12-04 user report: a
+                // light tilt played the run, slowly; measured Speed 16..30 against a walk of 80, the share held at the
+                // running floor 0.25 and the upper body is the run's while they mix). While the player tilts the
+                // stick the gait follows the Speed as a walk's does; the running rule is left for the stop.
+                if (running && actor->IsPlayerRef() && InputSink::Get()->StickMoving()) running = false;
                 const float share = (std::clamp(value, kMinAxis, kRunAxis) - kMinAxis) / (kRunAxis - kMinAxis);
                 next = kMinAxis + (kRunAxis - kMinAxis) *
                                       Gait::NextShare(share, running, graphSpeed, actor->GetWalkSpeed(), delta);
