@@ -48,7 +48,12 @@ void FrameworkSettings::Load() {
     loadingProgress = ini.Bool(L"Display", L"bLoadingProgress", true);
     preloadOrdinary = ini.Bool(L"Preload", L"bOrdinary", true);
     preloadOrdinaryBudgetMB = std::clamp(ini.Int(L"Preload", L"iOrdinaryBudgetMB", 0), 0, 1 << 20);
-    maxRateSpeedMult = std::clamp(ini.Float(L"Locomotion", L"fMaxRateSpeedMult", 100.0f), 100.0f, 100000.0f);
+    // The locomotion's own settings sit beside the locomotion file (Locomotion\Locomotion.xml), in the mod that ships
+    // it (user, 12-04: a Locomotion Rework user looks for them there). No file: the defaults.
+    const Ini locomotion{
+        (std::filesystem::current_path() / "Data/SKSE/Plugins/AnimationInjector/Locomotion/Locomotion.ini").wstring()};
+    maxRateSpeedMult =
+        std::clamp(locomotion.Float(L"Locomotion", L"fMaxRateSpeedMult", 100.0f), 100.0f, 100000.0f);
     switchZoom = std::clamp(ini.Float(L"Camera", L"fSwitchZoom", 0.5f), -1.0f, 2.0f);
     pressHoldTime = std::clamp(ini.Float(L"Input", L"fPressHoldTime", 0.2f), 0.05f, 2.0f);
     pressDoubleWindow = std::clamp(ini.Float(L"Input", L"fPressDoubleWindow", 0.25f), 0.05f, 2.0f);

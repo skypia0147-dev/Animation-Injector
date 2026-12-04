@@ -45,7 +45,7 @@ inline float PlayRate(float speed, float fileSpeed) {
 
 // The Speed the rates are worked out from (PlayRate, StepScale): the actor's Speed less what a speed buff past `cap`
 // adds to the run (12-04, a Nexus comment: a fast run played the animation fast; the user saw the feet slide only at low
-// speeds). `speedMult` the actor's SpeedMult, `cap` the SpeedMult the run follows up to ([Locomotion]
+// speeds). `speedMult` the actor's SpeedMult, `cap` the SpeedMult the run follows up to (Locomotion.ini
 // fMaxRateSpeedMult), `runShare` the gait (0 walk .. 1 run): the walk and every slowdown still follow the Speed. One
 // value per actor for every clip of its graphs, as PlayRate's limits are, so the clips of a blend stay in step.
 inline float RateSpeed(float speed, float speedMult, float cap, float runShare) {

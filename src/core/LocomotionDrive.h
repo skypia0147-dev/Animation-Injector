@@ -8,7 +8,7 @@
 //   AI_Rate*       the clips' playback speed: the actor's Speed over the file's own ground speed, so the feet keep
 //                  the ground whatever moves the actor faster or slower (a plugin's movement types, SpeedMult, the
 //                  weight carried). Measured 11-16: vanilla's own 10x slot speeds a run up 7% at 1.6x the speed.
-//                  A SpeedMult past [Locomotion] fMaxRateSpeedMult does not speed the run up (Gait::RateSpeed, 1.1.5).
+//                  A SpeedMult past Locomotion.ini fMaxRateSpeedMult does not speed the run up (Gait::RateSpeed, 1.1.5).
 //   kDirectionVariable  Direction while moving, held while the speed is 0 (a diagonal stop ends with the engine
 //                  turning Direction to the straight side in one frame, 11-15).
 //
