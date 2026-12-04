@@ -1,9 +1,8 @@
-// <Locomotion> (runtime/LadderSpec.h, docs/설계-이동사다리-완충칸.md section 7): what the parser reads, what it rejects,
-// which file's is used (the locomotion file's alone), and the gait a split blender follows (runtime/GaitShare.h).
+// <Locomotion> (runtime/LadderSpec.h): what the parser reads, what it rejects, and which file's is used (the
+// locomotion file's alone).
 #include "Settings.h"
 #include "declarations/XmlV2.h"
 #include "runtime/EventRegistrySpec.h"
-#include "runtime/GaitShare.h"
 #include "runtime/LadderSpec.h"
 #include "runtime/MoveHold.h"
 #include <cmath>
@@ -44,12 +43,6 @@ void WriteFile(const std::filesystem::path& file, const std::string& id, const s
     std::ofstream out(file, std::ios::binary);
     out << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AnimationSet version=\"6\" id=\"" << id << "\">" << body
         << "</AnimationSet>\n";
-}
-// The share after `seconds` of 60 fps frames in one state.
-float Run(float share, bool running, float speed, float walk, float seconds) {
-    for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f)
-        share = Gait::NextShare(share, running, speed, walk, 1.0f / 60.0f);
-    return share;
 }
 }  // namespace
 
@@ -110,47 +103,15 @@ int main() {
             const auto with = Parse(R"(<Action id="A" clip="a.hkx"/><Locomotion/>)");
             Check(with.ok && with.actions.size() == 1 && with.Applies(LadderSet::kBow), "next to an action");
         }
-        // <Stance side from full walk run> (11-23).
-        {
-            const auto p = Parse(
-                R"(<Locomotion><Stance side="right" walk="Animations\bowdrawn_walk"/><Stance side="left" from="10" full="30" run="Animations\L_run"/></Locomotion>)");
-            Check(p.ok, p.error.c_str());
-            const auto& right = p.locomotion.Stance(StanceSide::kRight);
-            const auto& left = p.locomotion.Stance(StanceSide::kLeft);
-            Check(right.declared && Near(right.from, 25.0f) && Near(right.full, 45.0f) &&
-                      right.walk == "Animations\\bowdrawn_walk" && right.run.empty(),
-                "a right stance with its default range");
-            Check(left.declared && Near(left.from, 10.0f) && Near(left.full, 30.0f) && left.walk.empty() &&
-                      left.run == "Animations\\L_run",
-                "a left stance with its range and run");
-            Check(p.locomotion.AnyStance() && p.Applies(LadderSet::k1HM), "a stance keeps every set split");
-            Check(StanceFile(right.walk, LadderDirection::kForwardLeft) == "Animations\\bowdrawn_walkForwardLeft.hkx",
-                "the direction is appended to the prefix");
-            Check(StanceFile("", LadderDirection::kForward).empty(), "no prefix, no file");
-            Check(Near(StanceShare(right, 20.0f), 0.0f) && Near(StanceShare(right, 35.0f), 0.5f) &&
-                      Near(StanceShare(right, 60.0f), 1.0f),
-                "the share rises from `from` to `full`");
-            Check(LocomotionSpec::StanceSet(LadderSet::k1HM) && LocomotionSpec::StanceSet(LadderSet::kSheathed) &&
-                      !LocomotionSpec::StanceSet(LadderSet::kSneak) && !LocomotionSpec::StanceSet(LadderSet::kBlockBow),
-                "not while sneaking or blocking");
-            Check(!Parse(R"(<Locomotion/>)").locomotion.AnyStance(), "no stance by default");
-            Check(Rejected(R"(<Locomotion><Stance side="up" walk="a"/></Locomotion>)"), "side is right or left");
-            Check(Rejected(R"(<Locomotion><Stance side="right"/></Locomotion>)"), "a walk or a run is needed");
-            Check(Rejected(R"(<Locomotion><Stance side="right" walk="a" from="40" full="30"/></Locomotion>)"),
-                "full above from");
-            Check(Rejected(R"(<Locomotion><Stance side="right" walk="a"/><Stance side="right" run="b"/></Locomotion>)"),
-                "one per side");
-            Check(Rejected(R"(<Locomotion><Stance side="right" walk="Animations\a_walkforward.hkx"/></Locomotion>)"),
-                "a prefix, not a file");
-            Check(
-                Rejected(R"(<Locomotion><Stance side="right" walk="a" set="Bow"/></Locomotion>)"), "unknown attribute");
-        }
+        // <Stance> was removed with the walk / run split (1.1.6, 12-04).
+        Check(Rejected(R"(<Locomotion><Stance side="right" walk="Animations\bowdrawn_walk"/></Locomotion>)"),
+            "Stance is gone");
         // <Except set>.
         {
             const auto p = Parse(R"(<Locomotion><Except set="Sneak"/><Except set="BlockSneak"/></Locomotion>)");
             Check(p.ok && !p.Applies(LadderSet::kSneak) && !p.Applies(LadderSet::kBlockSneak) &&
                       p.Applies(LadderSet::k1HM) && p.Applies(LadderSet::kBlock1HM),
-                "excepted sets stay vanilla, the others apply");
+                "excepted sets stay vanilla, the others hold their direction");
             Check(Rejected(R"(<Locomotion><Except set="sneak"/></Locomotion>)"), "set is case-sensitive");
             Check(Rejected(R"(<Locomotion><Except set="MT"/></Locomotion>)"), "a blender prefix is no set");
             Check(Rejected(R"(<Locomotion><Except/></Locomotion>)"), "set is required");
@@ -190,30 +151,6 @@ int main() {
         Check(Rejected(R"(<Locomotion>text</Locomotion>)"), "text in Locomotion");
         Check(Rejected(""), "a file with nothing is still rejected");
 
-        // Playback speeds: clips of one blend keep the ratio of their speeds from a stop to a sprint (12-02).
-        for (float from = 0.0f; from < 600.0f; from += 7.3f) {
-            const float left = Gait::PlayRate(from + 13.6f, 52.9f) / Gait::PlayRate(from, 52.9f);
-            const float back = Gait::PlayRate(from + 13.6f, 44.8f) / Gait::PlayRate(from, 44.8f);
-            const float run = Gait::PlayRate(from + 13.6f, 351.0f) / Gait::PlayRate(from, 351.0f);
-            Check(Near(left, back) && Near(left, run), "the rates of a blend's clips rise by one factor");
-        }
-        Check(Near(Gait::PlayRate(105.8f, 52.9f), 2.0f) && Gait::PlayRate(0.0f, 351.0f) > 0.0f,
-            "the rate is Speed over the file's, and stays above 0");
-        // A clip goes the way its blend's sync asked for, whatever its rate became since (12-02, unarmed left and right).
-        for (const float fileSpeed : {121.9f, 219.2f, 52.9f})
-            for (float last = 0.0f; last < 400.0f; last += 14.4f)
-                for (const float now : {last + 14.4f, last, 0.0f}) {
-                    const float way = 0.86f;  // seconds of the clip, nearly a cycle
-                    const float step = way / Gait::PlayRate(last, fileSpeed) * Gait::StepScale(last, now);
-                    Check(Near(step * Gait::PlayRate(now, fileSpeed), way), "a synced clip goes the way it was asked");
-                }
-        Check(Near(Gait::StepScale(200.0f, 200.0f), 1.0f), "a steady speed leaves the step");
-        // A speed buff past the cap does not speed the run up (1.1.5): the walk and slowdowns follow the Speed.
-        Check(Near(Gait::RateSpeed(525.0f, 150.0f, 100.0f, 1.0f), 350.0f), "a buffed run plays at its unbuffed rate");
-        Check(Near(Gait::RateSpeed(120.0f, 150.0f, 100.0f, 0.0f), 120.0f), "a buffed walk follows the Speed");
-        Check(Near(Gait::RateSpeed(280.0f, 80.0f, 100.0f, 1.0f), 280.0f), "a slowed run follows the Speed");
-        Check(Near(Gait::RateSpeed(525.0f, 150.0f, 1000.0f, 1.0f), 525.0f), "a large cap follows every buff");
-        Check(Near(Gait::RateSpeed(450.0f, 200.0f, 100.0f, 0.5f), 300.0f), "a mix takes the gait's share of the buff");
         // The locomotion under a lower action (runtime/MoveHold.h).
         MoveHold hold;
         Check(!hold.Stop() && !hold.Start() && hold.Done(), "without a hold both events pass");
@@ -228,44 +165,71 @@ int main() {
         Check(Near(hold.speed, 100.0f) && hold.Stop() && hold.Start() && !hold.Done(),
             "both in the action cancel, and the hold stays");
         Check(hold.Stop(), "and the next moveStop is kept");
-        // The gait (runtime/GaitShare.h). Walk speed 80, run 350 (forward) and 195 (backward).
         {
-            using namespace Gait;
-            const float dt = 1.0f / 60.0f;
-            Check(Near(Run(0.0f, false, 80.0f, 80.0f, 2.0f), 0.0f), "a steady walk is the walk");
-            Check(Near(Run(1.0f, true, 350.0f, 80.0f, 2.0f), 1.0f), "a steady run is the run");
-            Check(Near(Run(1.0f, true, 195.0f, 80.0f, 2.0f), 1.0f), "a steady backward run is the run");
-            Check(
-                Near(Run(0.0f, false, 104.0f, 104.0f, 2.0f), 0.0f) && Near(Run(1.0f, true, 254.0f, 104.0f, 2.0f), 1.0f),
-                "whatever the walk speed is (SpeedMult 130)");
-            // Run -> walk: the state flips while the speed is still the run's; nothing moves until the speed falls.
-            Check(Near(NextShare(1.0f, false, 350.0f, 80.0f, dt), 1.0f), "walking at run speed: still the run");
-            Check(Near(NextShare(1.0f, false, 200.0f, 80.0f, dt), 1.0f), "above 2.2x the walk speed: still the run");
-            const float easing = NextShare(1.0f, false, 80.0f, 80.0f, dt);
-            Check(easing < 1.0f && easing > 0.8f, "at the walk speed it eases, not jumps");
-            Check(Run(1.0f, false, 80.0f, 80.0f, 0.12f) < 0.45f && Run(1.0f, false, 80.0f, 80.0f, 0.12f) > 0.3f,
-                "about a third left after one time constant");
-            Check(Near(Run(1.0f, false, 80.0f, 80.0f, 1.0f), 0.0f), "and lands on the walk");
-            // Walk -> run.
-            const float rising = Run(0.0f, true, 350.0f, 80.0f, 0.06f);
-            Check(rising > 0.55f && rising < 0.72f, "a walk eases into a run with the short constant");
-            Check(Near(Run(0.0f, true, 350.0f, 80.0f, 0.6f), 1.0f), "and lands on the run");
-            // A stop: running, the speed falling to 0.
-            Check(Near(NextShare(1.0f, true, 144.0f, 80.0f, dt), 1.0f), "1.8x the walk speed: the run");
-            Check(Near(NextShare(1.0f, true, 100.0f, 80.0f, dt), 1.0f - dt / kGaitSeconds), "below: linear");
-            Check(Near(Run(1.0f, true, 81.0f, 80.0f, 1.0f), kStopRunShare), "a stop keeps the stop's share of the run");
-            Check(Near(NextShare(0.6f, true, 0.0f, 80.0f, dt), 0.6f - dt / kGaitSeconds),
-                "standing above it: the way down goes on");
-            Check(Near(Run(0.6f, true, 0.0f, 80.0f, 1.0f), kStopRunShare) &&
-                      Near(Run(0.6f, false, 0.0f, 80.0f, 1.0f), kStopRunShare),
-                "and stops there, whatever the state says");
-            Check(Near(Run(0.1f, false, 0.0f, 80.0f, 1.0f), 0.1f) && Near(Run(0.0f, true, 0.0f, 80.0f, 1.0f), 0.0f),
-                "standing below it: the share stays");
-            Check(Near(NextShare(1.4f, true, 350.0f, 80.0f, dt), 1.0f) &&
-                      NextShare(-0.3f, false, 80.0f, 80.0f, dt) >= 0.0f,
-                "out of range shares are clamped");
-            Check(Near(Run(0.0f, true, 300.0f, 0.0f, 1.0f), 1.0f) && Near(Run(1.0f, false, 300.0f, 0.0f, 1.0f), 0.0f),
-                "no walk speed: the state alone");
+            // The player lets go of the keys (12-05): the hold ends, a moveStop is still kept until Release.
+            MoveHold letGo;
+            letGo.Begin(360.0f);
+            letGo.LetGo();
+            Check(!letGo.holding && !letGo.Done(), "let go: the locomotion is no longer held, the wait is");
+            Check(letGo.Stop() && letGo.kept, "the engine's moveStop while letting go is kept");
+            letGo.Release();
+            Check(!letGo.Done() && letGo.Start() && letGo.Done(), "after the wait it is the kept one's to send");
+            MoveHold none;
+            none.LetGo();
+            Check(none.Done() && !none.Stop(), "letting go without a hold keeps nothing");
+            letGo.Begin(360.0f);
+            letGo.LetGo();
+            letGo.Begin(200.0f);
+            Check(letGo.holding && !letGo.lettingGo, "a new action over the wait holds again");
+        }
+
+        // The ladders' axis around a lower action (runtime/MoveHold.h LadderHold), the 12-04 side turn's numbers.
+        {
+            constexpr float dt = 0.01f;
+            float timer = 0.0f;
+            Check(Near(LadderHold::Step(250.0f, 260.0f, false, true, false, dt, timer), 260.0f) && timer == 0.0f,
+                "no action: SpeedSampled");
+            Check(Near(LadderHold::Step(339.0f, 120.0f, true, true, false, dt, timer), 339.0f) && timer > 0.0f,
+                "under the action the axis stays while SpeedSampled falls");
+            Check(Near(LadderHold::Step(339.0f, 0.0f, true, false, true, dt, timer), 339.0f), "even at Speed 0");
+            float axis = 339.0f;
+            for (float s = 36.7f; s < 339.0f; s += 13.6f) axis = LadderHold::Step(axis, s, false, true, false, dt, timer);
+            Check(Near(axis, 339.0f) && timer > 0.0f, "the climb back keeps the run");
+            axis = LadderHold::Step(axis, 339.1f, false, true, false, dt, timer);
+            Check(Near(axis, 339.1f) && timer == 0.0f, "caught up: SpeedSampled again, nothing pending");
+            // Turned into a slower run (back, SpeedSampled 236): held kAfter, then down, never under SpeedSampled.
+            LadderHold::Step(339.0f, 100.0f, true, true, false, dt, timer);
+            axis = 339.0f;
+            int frames = 0;
+            while (timer != 0.0f && frames < 1000) {
+                axis = LadderHold::Step(axis, 236.0f, false, true, false, dt, timer);
+                ++frames;
+            }
+            Check(Near(axis, 236.0f) && frames > 60 && frames < 120, "a slower run: held 0.6 s, then down in about 0.4 s");
+            // Let go walking (not running): comes down at once, eased.
+            LadderHold::Step(339.0f, 100.0f, true, true, false, dt, timer);
+            axis = LadderHold::Step(339.0f, 90.0f, false, false, false, dt, timer);
+            Check(axis < 339.0f && axis > 300.0f && timer < 0.0f, "walking after it: eases down from the first frame");
+            // A run that speeds up meanwhile is taken at once.
+            axis = LadderHold::Step(axis, 400.0f, false, true, false, dt, timer);
+            Check(Near(axis, 400.0f) && timer == 0.0f, "a higher SpeedSampled is taken at once");
+            // Stopped after the action (12-04, the keys let go in the forward-to-back turn): the axis stays through
+            // the stop's cross-fade while SpeedSampled falls, and is SpeedSampled again at the first move.
+            LadderHold::Step(325.5f, 0.0f, true, false, true, dt, timer);
+            axis = 325.5f;
+            for (int i = 0; i < 200; ++i) axis = LadderHold::Step(axis, 325.5f * (1.0f - i / 200.0f), false, false, true, dt, timer);
+            Check(Near(axis, 325.5f) && timer < 0.0f, "standing after it: the axis stays for 2 s");
+            axis = LadderHold::Step(axis, 12.0f, false, false, false, dt, timer);
+            Check(Near(axis, 12.0f) && timer == 0.0f, "moving again: SpeedSampled at once");
+            // Running on after it, then a stop: held from the stand on.
+            LadderHold::Step(339.0f, 100.0f, true, true, false, dt, timer);
+            axis = LadderHold::Step(339.0f, 150.0f, false, true, false, dt, timer);
+            axis = LadderHold::Step(axis, 0.0f, false, false, true, dt, timer);
+            Check(Near(axis, 339.0f) && timer < 0.0f, "running on, then standing: held");
+            // No action: standing is vanilla.
+            timer = 0.0f;
+            Check(Near(LadderHold::Step(200.0f, 0.0f, false, false, true, dt, timer), 0.0f) && timer == 0.0f,
+                "no action: a stand follows SpeedSampled");
         }
 
         // <VariableRegistry> (runtime/GraphVariables.h): what the parser reads and rejects.

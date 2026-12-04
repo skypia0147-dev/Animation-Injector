@@ -15,7 +15,7 @@
 #include "Settings.h"
 #include "core/BoundedNodeSearch.h"
 #include "core/OwnLocomotion.h"
-#include "core/LocomotionSplit.h"
+#include "core/LocomotionGraph.h"
 #include "core/UpperLayer.h"
 #include "core/StringPoolWatch.h"
 #include <atomic>
@@ -2451,10 +2451,10 @@ HkbSymbolIdMap* SymbolHook(RE::hkbBehaviorGraph* a_master, const RE::BSScrapArra
             "[InjectProfile] #{} Symbol own filesMs={:.3f} eventsMs={:.3f} statesMs={:.3f} registryMs={:.3f} filesAdded={} eventGraphs={} eventsAdded={} existing={} failed={} registryGraphs={} registryAdded={} forward=begin",
             serial, filesMs, eventsMs, statesMs, registryMs, filesAdded, actionEventGraphs, eventCounts.added,
             eventCounts.existing, eventCounts.failed, registryGraphs, registryCounts.added);
-    // <Locomotion> buffer slots (core/LocomotionSplit.h), after the actions: they keep the node budget first.
+    // <Locomotion> trees and held directions (core/LocomotionGraph.h), after the actions: they keep the node budget first.
     if (mapsEmpty && eventRig == PairedRig::Kind::kCharacter && !firstPersonPath) {
         const bool renumbering = NodeIdRenumber::Active();
-        LocomotionSplit::Apply(a_master, a_graphs, a_character, [&](RE::hkbBehaviorGraph* graph, std::size_t nodes) {
+        LocomotionGraph::Apply(a_master, a_graphs, a_character, [&](RE::hkbBehaviorGraph* graph, std::size_t nodes) {
             auto* root = graph ? graph->rootGenerator.get() : nullptr;
             return root && (renumbering || CountNodes(root) + nodes + kNodeIdsKeptFree <= kNodeIdLimit);
         });
@@ -2464,8 +2464,6 @@ HkbSymbolIdMap* SymbolHook(RE::hkbBehaviorGraph* a_master, const RE::BSScrapArra
             return root && (renumbering || CountNodes(root) + nodes + kNodeIdsKeptFree <= kNodeIdLimit);
         });
     }
-    // Every third-person character project shares that pass's bone mask: its skeleton is checked against it once.
-    if (eventRig == PairedRig::Kind::kCharacter && !firstPersonPath) LocomotionSplit::CheckMask(a_character);
     // The engine looks our names up in its string pool right after this: a damaged bucket is logged first.
     if (actionProject && Actions::Count() > 0) StringPoolWatch::Check(a_path);
     const auto forwardStart = ProfileClock::now();

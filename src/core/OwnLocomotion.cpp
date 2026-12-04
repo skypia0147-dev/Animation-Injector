@@ -187,36 +187,9 @@ const std::vector<std::string>& Files() {
                 TreeKindOf(weapon).xml, found.size(), p.To(), missing.size(), p.From());
             out.insert(out.end(), found.begin(), found.end());
         }
-        // <Stance> (11-23): each side's walk and run files that exist, in the direction order of LadderNames.
-        for (std::size_t s = 0; s < 2; ++s) {
-            const auto& stance = Actions::Locomotion().stances[s];
-            if (!stance.declared) continue;
-            std::vector<std::string> found, missing;
-            for (const auto* prefix : {&stance.walk, &stance.run})
-                for (std::size_t d = 0; d < LadderNames::kDirections.size(); ++d) {
-                    const auto file = StanceFile(*prefix, static_cast<LadderDirection>(d));
-                    if (file.empty()) continue;
-                    const auto is = [&](const std::string& f) { return same(f, file); };
-                    if (std::any_of(out.begin(), out.end(), is) || std::any_of(found.begin(), found.end(), is))
-                        continue;
-                    (FileExists(file) ? found : missing).push_back(file);
-                }
-            std::string list;
-            for (const auto& f : missing) list += (list.empty() ? "" : ", ") + f;
-            logger::info("[Stance] {}: {} files found, {} not found (those directions keep their own walk or run){}{}",
-                kStanceSideNames[s], found.size(), missing.size(), missing.empty() ? "" : ": ", list);
-            out.insert(out.end(), found.begin(), found.end());
-        }
         return out;
     }();
     return files;
-}
-
-bool Listed(const std::string& file) {
-    if (file.empty()) return false;
-    for (const auto& f : Files())
-        if (_stricmp(f.c_str(), file.c_str()) == 0) return true;
-    return false;
 }
 
 namespace {
@@ -281,7 +254,7 @@ RE::hkbNode* CopyTree(const Prefixes& p, RE::hkbCharacter* character, const Sour
         c->userControlledTimeFraction = src->userControlledTimeFraction;
         c->mode = src->mode;
         c->flags = ownFile ? static_cast<decltype(c->flags)>(src->flags & ~kDontConvert) : src->flags;
-        copies.push_back(AnimData::ClipCopy{NodeFactory::NodeName(src), name, 1.0f, !ownFile});
+        copies.push_back(AnimData::ClipCopy{NodeFactory::NodeName(src), name, !ownFile});
         ++out.nodes;
         clipCopies.emplace(src, c);
         return c;
@@ -533,7 +506,7 @@ Built BuildBlock(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacte
 RE::hkbNode* Switch(RE::hkbBehaviorGraph* graph, RE::hkbNode* mod, RE::hkbNode* vanilla, const char* name,
     const std::function<bool(std::size_t)>& room) {
     const auto keep = [&](const char* reason) {
-        logger::warn("[Tree] {}: {}; with the split off this place keeps the mod's node", name, reason);
+        logger::warn("[Tree] {}: {}; with <Locomotion> off this place keeps the mod's node", name, reason);
         return mod;
     };
     const auto* sample = LocomotionDrive::SwitchSample();

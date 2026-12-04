@@ -169,7 +169,7 @@ RE::BSEventNotifyControl InputSink::ProcessEvent(RE::InputEvent* const* a_event,
 
         const auto dev = be->device.get();
         const auto id = be->GetIDCode();
-        // [Debug] iLadderToggleKey: the <Locomotion> ladders on/off, for comparing with vanilla (core/LocomotionToggle.h).
+        // [Debug] iLadderToggleKey: <Locomotion> on/off, for comparing with vanilla (core/LocomotionToggle.h).
         if (allowActions && dev == RE::INPUT_DEVICE::kKeyboard && be->IsDown()) LocomotionToggle::OnKeyDown(id);
         const bool gamepad = dev == RE::INPUT_DEVICE::kGamepad;
         const std::uint32_t code = dev == RE::INPUT_DEVICE::kMouse ? id + 256 : id;

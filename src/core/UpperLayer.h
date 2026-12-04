@@ -92,10 +92,7 @@ void SetStand(const RE::hkbCharacter* character, float stand);
 // counterclockwise from above, from the actor's front; pitch up), radians. On the animation thread the upper body is
 // turned there by the layer's weight, the turn shared by NPC Spine, Spine1 and Spine2. `on` false forgets the character.
 void SetAim(const RE::hkbCharacter* character, bool on, float yaw = 0.0f, float pitch = 0.0f);
-// <Stance> (runtime/LadderSpec.h): how far the upper layer's clip turns the chest from the front, in degrees about the
-// up axis (left positive, right negative), as last generated for the character (animation thread); false before.
-bool StanceTurn(const RE::hkbCharacter* character, float& degrees);
-// Load: forgets every character's standing amount, aim and stance turn (their graphs go).
+// Load: forgets every character's standing amount and aim (their graphs go).
 void ClearStand();
 // The selector index of a part action's clip in its layer's slots; -1 when the layer or the clip was not made.
 int ClipIndex(int action);

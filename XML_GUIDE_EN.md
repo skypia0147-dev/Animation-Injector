@@ -492,7 +492,7 @@ With `body` an `<Action>` plays on the upper body or one arm only; the legs keep
     - The default, `facing="legs"`, is the legs' turn above (actions that carry a pose: a charge, a drink, an umbrella). An NPC follows its legs even with `camera`.
   - An arm (`rightArm`, `leftArm`) follows the locomotion's torso: a hand at the mouth moves with the head while walking.
 - `lower` (1.1.1) is the other way round: **only the pelvis and legs are the HKX's**, and the spine and everything above it stay what the graph plays (each weapon's stance, an OAR moveset, a `<Locomotion>` tree), so one clip fits every weapon. For example, a planted step that turns a run the other way.
-  - Started while moving, the upper body goes on with the locomotion it had (its speed and direction) while the action plays. It goes to the idle when the player lets go of the movement keys during the action, or when an NPC does not move on afterwards (1.1.3).
+  - Started while moving, the upper body goes on with the locomotion it had (its speed and direction) while the action plays. Started from a run, it stays the run while the legs speed up again afterwards (up to 0.6 s). It goes to the idle when the player lets go of the movement keys during the action (its locomotion slows with the speed and stands still first), or when an NPC does not move on afterwards (1.1.3).
   - The chest keeps the graph's heading, and the heading difference from the HKX's pelvis is spread evenly over pelvis -> Spine -> Spine1 -> Spine2. The arms, hands and weapon are the graph's own.
   - While it plays, the actor moves by **this HKX's AMR annotations** (`animmotion`, `animrotation`), not by the movement keys. While it blends in, the actor keeps the speed it had as the action began, going over to this HKX's movement as it comes in; once it starts blending out, the keys move the actor again at once, as after a full-body action (only the legs' pose blends over `<Exit blend>`). An HKX without them stands the actor still.
   - The locomotion's footsteps (events starting with `Foot`) are held back from half its weight up; only the ones in this HKX's annotations play.
@@ -725,9 +725,9 @@ Key names are physical keys, whatever the keyboard input language.
 - A condition card's movement direction is the one of the first press (even if the movement key is up when the kind is known).
 - While the action is on its way out (its exit blend), or when it ends before the kind is known, the press goes to the key's `<Start>` as the kind it turned out to be. A `tap` or `hold` no start takes goes to the `down` starts.
 
-## Separating walk and run (Locomotion)
+## Locomotion
 
-Vanilla movement blends the walk and run animations by speed. So walking at a steady speed still mixes in some run (about 15% for one-handed forward, about 31% for magic backward), and the playback rate hardly changes when the character's speed does, so the feet slide. With a `<Locomotion>`, each direction plays a walk or a run alone; the two mix only while changing between them and while stopping, and the playback rate follows the character's actual speed.
+`<Locomotion>` smooths vanilla's locomotion blends and gives the weapons that borrow another weapon's locomotion in vanilla one of their own. Vanilla's blend of the walk and run by speed (its slots, weights and playback rates) is not changed (1.1.6).
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -735,50 +735,40 @@ Vanilla movement blends the walk and run animations by speed. So walking at a st
   <Locomotion>
     <Tree weapon="2HW" use="own"/>
     <Tree weapon="H2H" use="own"/>
-    <Except set="Sneak"/>
   </Locomotion>
 </AnimationSet>
 ```
 
-- `<Locomotion/>` alone applies to every weapon state and direction. There are no numbers to write.
-- Playback rate = the character's actual speed / the file's ground speed. A plugin that changes movement speeds, a speed buff or slow, and the weight of what is carried all change the speed, and the feet still keep the ground (within 0.1x to 10x). A run does not speed up for the part of a SpeedMult buff past `[Locomotion] fMaxRateSpeedMult` in `SKSE\Plugins\AnimationInjector\Locomotion\Locomotion.ini` (100 without the file, 1.1.5). The mod that ships `Locomotion.xml` ships this INI too.
-- A file's ground speed is found automatically. Vanilla files (and files that replace them through OAR) use the motion data registered in the game. For an own tree's files, see `<Tree>` below.
-- Walk or run is chosen from the character's walking/running state and its actual speed. While it moves by a gamepad stick, only the actual speed set by the tilt chooses (1.1.4). Changing from a run to a walk crosses over as the speed comes down to the walk speed; stopping takes the legs toward the walk while the upper body keeps the run until it blends into the idle. While walk and run mix, the upper body is the run's (Spine2 and above, arms, hands, head).
-- `<Except set="…"/>` (a child of `<Locomotion>`, one per set): leaves that weapon state vanilla. `set` is `1HM` (one-handed and unarmed drawn), `2HM` (greatsword), `2HW` (two-handed axes and hammers), `H2H` (unarmed), `Bow`, `CrossBow`, `Magic` (magic readied), `MagicCast` (moving while casting), `Sheathed`, `Sneak`; moving while blocking is `Block1HM` (one-handed, unarmed, magic), `Block2HM`, `Block2HW`, `BlockH2H`, `BlockBow` (bow and crossbow), `BlockSneak`. `2HW`, `Block2HW`, `H2H` and `BlockH2H` exist only with that weapon's `<Tree use="own">`. Moving while blocking always plays the walk alone.
-- The original clips are not changed; copies are made, so animations replaced through OAR are followed. NPCs that use the same graphs get it too.
+- `<Locomotion/>` alone applies to every weapon state. There are no numbers to write.
+- Holding the direction on a stop: in vanilla the direction value changes while stopping, so the stop blend sweeps through other directions' animations. With a `<Locomotion>`, a stop keeps the direction it was moving in.
+- A cross blend on a turn to the opposite way (see "Turning to the opposite way" below).
+- Turning while walking: the engine changes the direction value in about 0.08 s even when walking, so the direction blend seems to cut from one direction to the next. With a `<Locomotion>`, at walking speeds (60 to 200 units per second) the direction blend follows the direction value with a 0.15 s time constant (a 45 degree turn is nearly done in 0.45 s). Running, starting, stopping and opposite turns are unchanged.
+- `<Except set="…"/>` (a child of `<Locomotion>`, one per set): leaves that weapon state vanilla, with no direction hold or cross blend. `set` is `1HM` (one-handed and unarmed drawn), `2HM` (greatsword), `2HW` (two-handed axes and hammers), `H2H` (unarmed), `Bow`, `CrossBow`, `Magic` (magic readied), `MagicCast` (moving while casting), `Sheathed`, `Sneak`, and for moving while blocking `Block1HM` (one-handed, unarmed, magic), `Block2HM`, `Block2HW`, `BlockH2H`, `BlockBow` (bow and crossbow), `BlockSneak`. `2HW`, `Block2HW`, `H2H` and `BlockH2H` exist only with that weapon's `<Tree use="own">`.
+- Vanilla's clips and files are not changed, so animations replaced through OAR are followed. NPCs that use the same graphs get it too.
 - `<Tree weapon="…" use="…"/>` (a child of `<Locomotion>`, one per weapon): gives a weapon that borrows another weapon's locomotion tree in vanilla one of its own. There are two such weapons.
-  - `weapon="2HW"` (two-handed axes and hammers): vanilla plays the 2HM direction ladders on its legs only and a direction-less walk/run blend on its arms, so a change of the legs' rate puts the arms out of step. `use="2HM"`: moving and sneaking both use the greatsword's (2HM) ones; the axe or hammer is held like a greatsword while moving. `use="own"`: builds a 2HW tree laid out like 2HM's. Sneaking is like 2HM's: sneak legs, this tree's upper body.
-  - `weapon="H2H"` (unarmed): vanilla plays the one-handed tree whole. `use="own"` makes a copy of that tree for unarmed alone and points the unarmed state at it; one-handed weapons are unchanged. Unarmed sneaking plays the common sneak tree and is not changed.
-  - The files of `use="own"`: each slot of the tree plays the original file's name with its prefix replaced, `meshes\actors\character\animations\2HW_<name>.hkx` (from the 2HM files, for example `2HW_RunForward.hkx`) or `H2H_<name>.hkx` (from the 1HM files, for example `H2H_RunForward.hkx`), when that file exists, else the original file. A file's length and stride are free. If the file carries movement annotations (`animmotion x y z`, the notation Animation Motion Revolution uses, for example `animmotion 0 190.16 0` at the end of the cycle), the last annotation's distance over its time is the file's ground speed, so a step made not to slide in the animation tool does not slide in game either. Without them the original file's ground speed is used (the file is played as if its step were the original's). Animation Motion Revolution does not have to be installed. Foot sync and footsteps come from the file's own `FootLeft` and `FootRight` annotations, so every file needs both.
+  - `weapon="2HW"` (two-handed axes and hammers): vanilla plays the 2HM direction ladders on its legs only and a direction-less walk/run blend on its arms. `use="2HM"`: moving and sneaking both use the greatsword's (2HM) ones. The axe or hammer is held like a greatsword while moving. `use="own"`: builds a 2HW tree laid out like 2HM's. Sneaking is like 2HM's: sneak legs, this tree's upper body.
+  - `weapon="H2H"` (unarmed): vanilla plays the one-handed tree whole. `use="own"` makes a copy of that tree for unarmed alone and points the unarmed state at it. One-handed weapons are unchanged. Unarmed sneaking plays the common sneak tree and is not changed.
+  - The files of `use="own"`: each slot of the tree plays the original file's name with its prefix replaced, `meshes\actors\character\animations\2HW_<name>.hkx` (from the 2HM files, for example `2HW_RunForward.hkx`) or `H2H_<name>.hkx` (from the 1HM files, for example `H2H_RunForward.hkx`), when that file exists, else the original file. Foot sync and footsteps come from the file's own `FootLeft` and `FootRight` annotations, so every file needs both.
+  - Keeping the feet on the ground: an own file plays in the original file's slot at the same rate and mixes with the other slots as in vanilla. The mixed slots play together at a shared cycle length, so for the feet to hold, make both the file's **ground speed** (the speed a planted foot slides back at) and its **cycle length** (each foot once) the original file's. With only one of them matching, the feet slide while the slots mix. The original files' ground speeds (game units per second) and lengths (seconds):
+
+    | Original file | Forward | Forward diagonals (right, left) | Sides (right, left) | Backward diagonals (right, left) | Backward |
+    |---|---|---|---|---|---|
+    | 1HM walk | 58.5 · 1.567 | 56.8 · 1.500 / 54.7 · 1.500 | 52.8 · 1.467 / 52.9 · 1.500 | 38.7 · 2.067 / 44.8 · 1.767 | 45.5 · 1.767 |
+    | 1HM run | 351 · 0.633 | 351 · 0.633 | 351 · 0.633 | 285.2 · 0.667 | 285.2 · 0.667 |
+    | 2HM walk | 58.5 · 1.533 | 58.5 · 1.533 / 58.5 · 1.533 | 52.7 · 1.433 / 52.9 · 1.467 | 45.5 · 1.767 | 45.5 · 1.767 |
+    | 2HM run | 351 · 0.633 | 351 · 0.633 / 351 · 0.600 | 351 · 0.600 / 351 · 0.633 | 285.2 · 0.633 / 285.2 · 0.667 | 285.2 · 0.667 |
+
+    A file with another stride is fitted by stretching or shrinking its time, keeping its poses, until the mix at the normal walk and run speeds moves the feet as fast as vanilla's. Not every length fits. Travel annotations (`animmotion`) are not read.
+  - A side walk mixes at the normal speed with the side run slot (`1HM_RunStrafeLeft/Right`, `2HM_RunStrafeLeft/Right`), about 40%. That slot follows the same rule and plays a file such as `H2H_RunStrafeLeft.hkx` or `2HW_RunStrafeRight.hkx` when it exists, so a mod that uses the side directions should ship those files too (without them the original weapon's arms show in the mix).
   - `use="own"` for unarmed (`weapon="H2H"`) also makes the arms follow the movement animation while moving. In vanilla, unarmed takes only the legs and torso from the movement animation and holds the arms in one fixed pose (`H2H_LocoMotionPose.hkx`). The unarmed standing pose, sprinting, first person and moving while blocking are unchanged. A direction without an `H2H_` file plays the one-handed animation, arms included, so a mod that uses the unarmed tree should ship the files of every direction it means to use.
-  - Moving while blocking gets the same tree, so that weapon walks with these files instead of the original weapon's legs (blocking uses the lower body only; the upper body is the block pose).
+  - Moving while blocking gets the same tree, so that weapon walks with these files instead of the original weapon's legs (blocking uses the lower body only, and the upper body is the block pose).
 - One file in the whole game declares it: `SKSE\Plugins\AnimationInjector\Locomotion\Locomotion.xml` (names ignoring case). That file holds the `<Locomotion>` and nothing else (with an action or an event registration in it the whole file is skipped). A `<Locomotion>` in any other XML is not read, and the log says so.
 - When two mods ship one, the files share a path, so the mod manager's (MO2 and others) higher-priority mod's file is used whole. An own tree's HKX files follow the same priority. Put the mod's name in the `AnimationSet`'s `id` (the log names whose file it is).
-- Comparing with vanilla: set a key at `[Debug] iLadderToggleKey` in `AnimationInjector.ini` to switch it on and off in game. Off, the own trees (`<Tree use="own">`) go back to the vanilla trees too, so their files do not play.
-
-### Stance sets (Stance)
-
-A part action that turns the upper body aside (`body="upper"`: aiming a bow, a charge) bends at the waist over the forward walk and run. `<Stance>` moves the legs onto a walk and run made for that stance while such an action plays.
-
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<AnimationSet version="6" id="LocomotionRework">
-  <Locomotion>
-    <Stance side="right" from="25" full="45" walk="Animations\MyBow\Walk" run="Animations\MyBow\Run"/>
-  </Locomotion>
-</AnimationSet>
-```
-
-- When: while an upper-body part action plays, by how far its HKX turns the chest from the front toward `side` (measured every frame): from `from` degrees it starts to mix in, at `full` degrees the legs are wholly the stance's (25 and 45 by default). It blends in and out with the action. Not for arm part actions, full-body actions, sneaking or moving while blocking.
-- `side`: `right` or `left`, one each.
-- Files: `walk` and `run` are paths up to the direction, which is appended with `.hkx`: `Forward` `ForwardLeft` `ForwardRight` `Left` `Right` `Backward` `BackwardLeft` `BackwardRight` (`Animations\MyBow\WalkForward.hkx`). A missing direction keeps that direction's own walk or run. Either may be left out.
-- One set for every weapon (the own trees of `<Tree use="own">` too).
-- Making the HKX (as an own tree's files): **one cycle** (each foot once), one `FootLeft` and one `FootRight` annotation, and the travel (`animmotion`) annotations. Make the travel the speed a planted foot slides back at (a body that travels farther than the feet makes them slide). A file holding its cycle twice does not sync with the ladder and jumps every step.
-- A vanilla file takes the foot triggers and ground speed of the vanilla clip that plays it (not every vanilla file's speed matches its feet: `bowdrawn_walk*` does not).
+- Comparing with vanilla: set a key at `[Debug] iLadderToggleKey` in `AnimationInjector.ini` to switch it on and off in game. Off, the own trees (`<Tree use="own">`) go back to the vanilla trees and the direction hold stops.
 
 ### Turning to the opposite way
 
-- With the ladders on, a turn to the opposite way (forward and back, left and right) cross-blends the locomotion from the pose at that moment for 0.2 s. Nothing to write for it.
+- With a `<Locomotion>`, a turn to the opposite way (forward and back, left and right) cross-blends the locomotion from the pose at that moment for 0.2 s. Nothing to write for it.
 - **Turn actions**: when the player runs one way (run or sprint, not sneaking) and presses the opposite way, the runtime sends an event: `AI_Turn_RightToLeft` from right to left, `AI_Turn_LeftToRight` from left to right, `AI_Turn_ForwardToBack` from forward to back, `AI_Turn_BackToForward` from back to forward. It goes at the key press, before the engine slows down, so the HKX plays everything from the braking to the push-off the other way. Keep the actions it starts in an XML other than the `<Locomotion>` one.
 
 ```xml

@@ -6,19 +6,18 @@
 #include <string_view>
 #include <vector>
 
-// <Locomotion> declarations, without engine headers (parser, checker and tests). Design: docs/설계-이동사다리-완충칸.md,
-// section 7.
+// <Locomotion> declarations, without engine headers (parser, checker and tests).
 //
 //   <Locomotion>
 //     <Tree weapon="2HW" use="own"/>
 //     <Except set="Sneak"/>
 //   </Locomotion>
 //
-// A vanilla direction blender (`<set>_<Direction>Blend`, axis SpeedSampled) mixes its walk and run clips at every
-// steady speed, and plays them at a fixed rate whatever the actor's speed. With a <Locomotion> every direction blender
-// of every set (but the <Except> ones) plays a walk clip or a run clip, mixed only while the actor changes between
-// the two or stops, at the rate that keeps the feet on the ground: the actor's speed over the file's own ground
-// speed (core/LocomotionSplit.h, core/LocomotionDrive.h). There are no numbers to declare.
+// <Tree> gives a weapon kind that moves with another kind's locomotion in vanilla a tree of its own
+// (core/OwnLocomotion.h). Every set the declaration covers (all but the <Except> ones) holds its direction through a stop and cross-blends an
+// opposite turn (core/LocomotionGraph.h, core/LocomotionDrive.h). The direction blenders' walk / run ladders stay
+// vanilla's: the split that played a walk or a run alone at the rate that kept the feet on the ground was removed in
+// 1.1.6 (12-04, user decision). There are no numbers to declare.
 // Header only: the parser and the loader use it, and every test target that builds them gets it without a source.
 namespace AnimationInjector {
 
@@ -98,9 +97,8 @@ inline std::string LadderBlenderName(LadderSet set, LadderDirection direction) {
 }
 
 // <Tree weapon use>: a weapon kind that moves with another kind's locomotion tree in vanilla gets one of its own.
-//   2HW  two-handed axes and hammers. Vanilla splits the body: the legs play the 2HM direction ladders (which the rows
-//        change) while the arms play a direction-less walk/run overlay (2HW_WalkArmBlend / 2HW_RunArmBlend), so legs
-//        and arms drift apart once the legs' playback speeds change.
+//   2HW  two-handed axes and hammers. Vanilla splits the body: the legs play the 2HM direction ladders while the arms
+//        play a direction-less walk/run overlay (2HW_WalkArmBlend / 2HW_RunArmBlend).
 //   H2H  unarmed. Vanilla plays the one-handed tree whole (the weapon state machine's state 0 names the same
 //        1HM_iStateGen as the one-handed states; checked in game 11-15).
 enum class TreeWeapon : std::uint8_t { k2HW, kH2H };
@@ -140,50 +138,13 @@ struct TreeSpec {
 
 inline constexpr std::size_t kLadderSetCount = 16;
 
-// <Stance side="right|left" from="25" full="45" walk="Animations\bowdrawn_walk" run="...">: while an upper-body part
-// action plays (body="upper"), its clip's chest turned that way from the front by more than `from` degrees moves the
-// legs onto these walk / run files, wholly at `full` (11-23, user decision). `walk` and `run` are path prefixes the
-// direction is appended to (`Forward`, `ForwardLeft`, ... `BackwardRight`, then `.hkx`), as vanilla names
-// bowdrawn_walkforward.hkx; a missing file keeps that direction's own walk or run. The runtime measures the turn
-// (core/UpperLayer.h StanceTurn) and writes kStanceVariable; every split direction blender's walk and run become a blend
-// of [left stance, own, right stance] on it (core/LocomotionSplit.h). Not while sneaking or blocking.
-enum class StanceSide : std::uint8_t { kRight, kLeft };
-struct StanceSpec {
-    bool declared = false;
-    float from = 25.0f, full = 45.0f;  // degrees
-    std::string walk, run;             // path prefixes under Actors\Character, or empty
-    std::string sourceName;
-};
-inline constexpr const char* kStanceVariable = "AI_Stance";  // -1 (left) .. 0 (own) .. 1 (right)
-inline constexpr std::array<std::string_view, 2> kStanceSideNames{"right", "left"};
-inline std::optional<StanceSide> ParseStanceSide(std::string_view text) {
-    if (text == "right") return StanceSide::kRight;
-    if (text == "left") return StanceSide::kLeft;
-    return std::nullopt;
-}
-// "Animations\bowdrawn_walk" + "ForwardLeft" + ".hkx"
-inline std::string StanceFile(const std::string& prefix, LadderDirection direction) {
-    if (prefix.empty()) return {};
-    std::string out = prefix;
-    out += LadderNames::kDirections[static_cast<std::size_t>(direction)].second;
-    out += ".hkx";
-    return out;
-}
-// The share of a side's stance for a chest turned `turn` degrees that way (0 .. 1, linear from `from` to `full`).
-inline float StanceShare(const StanceSpec& s, float turn) {
-    if (!s.declared || !(s.full > s.from)) return 0.0f;
-    const float t = (turn - s.from) / (s.full - s.from);
-    return t <= 0.0f ? 0.0f : t >= 1.0f ? 1.0f : t;
-}
-
 // Everything a <Locomotion> declares: the sets it leaves vanilla and its trees.
 struct LocomotionSpec {
     bool declared = false;                       // a <Locomotion> was read
     std::array<bool, kLadderSetCount> except{};  // by LadderSet: <Except set>
     std::array<TreeSpec, 2> trees;               // by TreeWeapon
-    std::array<StanceSpec, 2> stances;           // by StanceSide: <Stance>
     std::string sourceName;                      // the file that declared it
-    // The set's direction blenders are split. The sets of a weapon's own tree exist only with that tree.
+    // The set's direction blends hold their direction. The sets of a weapon's own tree exist only with that tree.
     bool Applies(LadderSet set) const {
         if (!declared || except[static_cast<std::size_t>(set)]) return false;
         for (std::size_t i = 0; i < kTreeKinds.size(); ++i)
@@ -204,10 +165,6 @@ struct LocomotionSpec {
         return false;
     }
     bool Empty() const { return !declared; }
-    const StanceSpec& Stance(StanceSide side) const { return stances[static_cast<std::size_t>(side)]; }
-    bool AnyStance() const { return stances[0].declared || stances[1].declared; }
-    // The sets whose direction blenders take the stances: not sneaking, not blocking (a part action ends on a block).
-    static bool StanceSet(LadderSet set) { return set != LadderSet::kSneak && !LadderInBlock(set); }
 };
 
 // One file declares the locomotion of the whole game: `<declarations>\Locomotion\Locomotion.xml` (names ignoring

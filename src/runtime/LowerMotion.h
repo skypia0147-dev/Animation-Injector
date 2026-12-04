@@ -39,9 +39,11 @@ void Rotation(RE::FormID actor, bool end, RE::NiQuaternion& rotation);
 // Any thread (the actor's animation event sink): whether `event` is kept from the actor's own handling.
 bool DropsFootEvent(RE::FormID actor, std::string_view event);
 // The locomotion below (runtime/MoveHold.h). HoldMove: main thread, the action's first frame, with the actor's Speed.
-// ReleaseMove: it starts to leave. A moveStop still kept then waits for the moveStart or for TakeMoveStop, true when
-// the caller is to send it (the actor stands: no movement key, or its legs have blended out).
+// LetGoMove: the player let go of the movement keys (MoveHold::LetGo). ReleaseMove: it starts to leave, or the let-go
+// wait is over. A moveStop still kept then waits for the moveStart or for TakeMoveStop, true when the caller is to send
+// it (the actor stands: no movement key, or its legs have blended out).
 void HoldMove(RE::FormID actor, float speed);
+void LetGoMove(RE::FormID actor);
 void ReleaseMove(RE::FormID actor);
 bool TakeMoveStop(RE::FormID actor);
 // Any thread (the notify hook): whether `event` is kept from the actor's graph. One atomic load without a hold.

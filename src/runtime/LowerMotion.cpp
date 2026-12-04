@@ -125,12 +125,19 @@ void HoldMove(RE::FormID actor, float speed) {
     CountHolds();
 }
 
+void LetGoMove(RE::FormID actor) {
+    if (g_holdCount.load(std::memory_order_acquire) <= 0) return;
+    std::scoped_lock guard(g_lock);
+    const auto it = g_holds.find(actor);
+    if (it != g_holds.end()) it->second.LetGo();
+}
+
 void ReleaseMove(RE::FormID actor) {
     if (g_holdCount.load(std::memory_order_acquire) <= 0) return;
     std::scoped_lock guard(g_lock);
     const auto it = g_holds.find(actor);
     if (it == g_holds.end()) return;
-    it->second.holding = false;
+    it->second.Release();
     if (it->second.Done()) g_holds.erase(it);
     CountHolds();
 }

@@ -6,9 +6,8 @@
 // The field offsets follow the serialized member order (hkxcmd XML) and Havok's packing. Confirmed in game 11-14
 // (SE 1.6.1170, a large mod list, LadderProbe): 185 direction blenders read at CreateSymbolIdMap gave flags 0x11, sync master
 // -1, the Atlas weights to five digits (1HM_ForwardBlend 5.84995 / 58.4995 / 350.988 / 3509.88), child and clip vtables
-// as expected, and empty per-instance arrays on every template. LocomotionSplit still self-checks each blender (child
-// count, ascending weights, every child an hkbClipGenerator by vtable, PARAMETRIC_BLEND) and leaves one alone when a
-// check fails.
+// as expected, and empty per-instance arrays on every template. OwnLocomotion still self-checks each blender it copies
+// (every child an hkbClipGenerator by vtable, empty per-instance arrays) and leaves the graph alone when a check fails.
 namespace AnimationInjector::Havok {
 
 struct BlenderGeneratorChildLayout {  // hkbBlenderGeneratorChild : hkbBindable, 0x48

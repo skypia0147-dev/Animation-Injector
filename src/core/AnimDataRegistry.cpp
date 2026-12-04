@@ -282,7 +282,7 @@ void ApplyCopy(AnimationData* ad, const char* project, const ClipCopy& c) {
     auto* cd = static_cast<ClipData*>(RE::malloc(bytes));
     if (!cd) return;
     std::memset(cd, 0, bytes);
-    cd->motionSpeed = src->motionSpeed * c.rate;
+    cd->motionSpeed = src->motionSpeed;
     cd->boundIdx = src->boundIdx;
     cd->numTriggers = static_cast<std::uint16_t>(kept.size());
     for (std::size_t i = 0; i < kept.size(); ++i) {
@@ -309,29 +309,6 @@ void ApplyCopiesLocked(const char* a_reason) {
     }
 }
 }  // namespace
-
-float ClipSpeed(const char* a_clip) {
-    auto* s = FindSingleton();
-    if (!s || !a_clip) return 0.0f;
-    const RE::BSFixedString key{a_clip};
-    for (const auto& kv : s->animDatas) {
-        if (ProjectRig(kv.first.c_str()) != PairedRig::Kind::kCharacter || !kv.second) continue;
-        auto* ad = kv.second;
-        const auto found = ad->clips.find(key);
-        if (found == ad->clips.end() || !Readable(found->second, sizeof(ClipData))) continue;
-        const auto idx = found->second->boundIdx;
-        if (idx == kNoBound || idx >= ad->boundDatas.size || !ad->boundDatas.data) continue;
-        const auto* c =
-            reinterpret_cast<const Container*>(reinterpret_cast<std::uintptr_t>(ad->boundDatas.data) + idx * kStride);
-        if (!Readable(c, sizeof(Container)) || c->transCount < 1 || c->transCount > 4096 || c->duration <= 0.0f)
-            continue;
-        const auto* keys = reinterpret_cast<const RE::NiPoint3*>(c->transPtr & ~std::uintptr_t(1));
-        if (!Readable(keys, c->transCount * sizeof(RE::NiPoint3))) continue;
-        const auto& last = keys[c->transCount - 1];
-        return std::sqrt(last.x * last.x + last.y * last.y) / c->duration;
-    }
-    return 0.0f;
-}
 
 void QueueCopies(std::vector<ClipCopy> a_copies) {
     std::lock_guard lock(g_copyMutex);

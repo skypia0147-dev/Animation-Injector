@@ -111,7 +111,7 @@ const std::vector<std::string>& AllEventNames();
 // The event registry's names (and "name|value" spellings) alone: every graph of an action project gets
 // them, not only the graphs an action is injected into.
 const std::vector<std::string>& RegistryEventNames();
-// The locomotion file's <Locomotion>, Locomotion\Locomotion.xml (runtime/LadderSpec.h, core/LocomotionSplit.h).
+// The locomotion file's <Locomotion>, Locomotion\Locomotion.xml (runtime/LadderSpec.h, core/LocomotionGraph.h).
 const LocomotionSpec& Locomotion();
 // Every file's <VariableRegistry> entries, in file name order (runtime/GraphVariables.h, runtime/InputVariables.h).
 const std::vector<GraphVariables::Registered>& RegisteredVariables();

@@ -1,17 +1,19 @@
 #include "core/LocomotionDrive.h"
-#include "Settings.h"
+#include "core/BlenderLayout.h"
+#include "core/ClipHooks.h"
 #include "core/NodeFactory.h"
 #include "runtime/InputSink.h"
-#include "runtime/LadderSpec.h"
 #include "runtime/LowerMotion.h"
 #include "runtime/TdmMovement.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <memory>
 #include <mutex>
-#include <shared_mutex>
-#include <unordered_map>
+#include <string>
+#include <string_view>
+#include <unordered_set>
 
 namespace AnimationInjector::LocomotionDrive {
 namespace {
@@ -54,6 +56,23 @@ float Apart(float a, float b) {
     return std::min(d, 1.0f - d);
 }
 bool Opposite(float a, float b) { return Apart(a, b) >= kOppositeTurn; }
+
+// Walking turns (12-04, user report: walking, a change of direction shows no blend, vanilla too; running is fine).
+// Walking, the engine turns Direction about 0.029 a frame (45 degrees in 4~5 frames, 0.08 s, the test session's 40
+// captures at Speed 74~80), so the direction blend changes clips in a twentieth of a 1.5 s step. Between
+// kSlowTurnSpeed and kWalkFollowSpeed the held direction follows Direction with time constant kWalkFollowTime
+// (45 degrees: half in 0.1 s, 95% in 0.45 s) by the shorter way round. Running, starting, stopping and the turns'
+// cross blends take Direction at once as before.
+constexpr float kWalkFollowSpeed = 200.0f;  // units/s: walking 74~137, running 339
+constexpr float kWalkFollowTime = 0.15f;    // seconds
+constexpr float kWalkFollowSnap = 0.002f;   // of a circle: closer than this, Direction itself
+float WalkFollow(float held, float next, float speed, float delta) {
+    if (speed < kSlowTurnSpeed || speed >= kWalkFollowSpeed || next == held) return next;
+    float d = std::fmod(next - held + 1.5f, 1.0f) - 0.5f;  // shorter way, -0.5..0.5
+    const float rest = d * std::exp(-delta / kWalkFollowTime);
+    if (std::fabs(rest) < kWalkFollowSnap) return next;
+    return std::fmod(next - rest + 1.0f, 1.0f);
+}
 
 // The engine's own cross blend (11-21, forward/back with the weapon sheathed after a draw and sheathe: the engine kept
 // the speed at 340 and sent CyclicFreeze, then CyclicCrossBlend 20 ms later, as it turned Direction; the turn below
@@ -176,11 +195,8 @@ float TurnStep(RE::Actor* actor, const void* graph, bool active, float held, flo
                 *hold = 0.0f;
         }
     }
-    if (turn && EngineTurnedLately(actor->GetFormID())) {
-        turn = false;
-        shown = next;
-    }
-    if (!active || !turn) return shown;
+    if (turn && EngineTurnedLately(actor->GetFormID())) return next;  // the engine's cross blend: its direction now
+    if (!active || !turn) return turn || shown != next ? shown : WalkFollow(held, next, speed, delta);
     if (anchor) *anchor = next;
     if (hold) *hold = 0.0f;
     // Its answer is not whether the cyclic generator heard it: at full speed the engine answers false (11-21, user's
@@ -259,109 +275,26 @@ bool RebindParameter(RE::hkbBehaviorGraph* graph, RE::hkbNode* blender, const ch
     return true;
 }
 
-// A rate variable: every clip bound to it plays at Speed / fileSpeed.
-struct RateVar {
-    RE::BSFixedString name;
-    float fileSpeed;
-    std::string ownFile;  // lowered animation path of a dedicated file, or empty (shared by a file speed)
-    bool known;           // ownFile: its own speed was read (FileSpeedKnown)
-};
-std::mutex g_rateMutex;
-std::vector<RateVar> g_rates;  // g_rateMutex
-std::atomic_int g_waiting{0};  // dedicated files whose own speed is not known yet
-// What the per-frame and clip-activation readers see: copies published under g_rateMutex whenever g_rates changes
-// (graph pass, a dedicated file's speed read), read without the lock. Before 11-20 the actor step held g_rateMutex
-// while writing every rate variable through the engine, and every clip activation of every actor took it (and lowered
-// the clip's path into a new string) for as long as one dedicated file had not played yet, which with rarely played
-// files (blocking, sneaking) was the whole session.
-struct RateView {
-    RE::BSFixedString name;
-    float fileSpeed;
-};
-std::atomic<std::shared_ptr<const std::vector<RateView>>> g_rateView;
-std::atomic<std::shared_ptr<const std::vector<std::string>>> g_pendingFiles;  // dedicated files not known yet
-void PublishLocked() {
-    auto view = std::make_shared<std::vector<RateView>>();
-    auto pending = std::make_shared<std::vector<std::string>>();
-    view->reserve(g_rates.size());
-    for (const auto& r : g_rates) {
-        view->push_back({r.name, r.fileSpeed});
-        if (!r.ownFile.empty() && !r.known) pending->push_back(r.ownFile);
-    }
-    g_rateView.store(std::move(view));
-    g_pendingFiles.store(std::move(pending));
-}
-std::atomic_int g_generation{1};  // steps when a file speed changes: every actor writes again
-std::atomic<RE::hkbVariableBindingSet*> g_rateSample{nullptr};
 std::atomic<RE::hkbNode*> g_switchSample{nullptr};  // a vanilla selector bound to an int variable
 std::atomic_int g_switchBinding{-1};                // that binding's place in its set
 
-std::string Lower(std::string_view s) {
-    std::string out(s);
-    for (auto& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-// A split blender was bound (Rebind / RebindWalk): until then no actor has a graph to step.
-std::atomic_bool g_anySplit{false};
-
-// The graphs whose rates changed since their last update (Gait::StepScale): the Speed of that update and the one
-// written since. An update marks its entry used, and the next step moves `last` on or drops the entry.
-struct RateChange {
-    float last = 0.0f, now = 0.0f;
-    std::atomic_bool used{false};
+// The player's stop after a lower action (12-04 user report: letting go of the back key in the forward-to-back turn,
+// the upper body ran on, arms swinging, while the legs stopped; 1.1.5 played the locomotion clips at Speed / their
+// file's speed, so they slowed with the stop and stood still at Speed 0). The speed ladders' clips (by node name, the
+// names the graph pass noted: the per-actor clones keep them) step by `g_playerLadderStep` of their timestep: Speed
+// over the ladder axis, 0 standing, 1 otherwise (Step).
+struct NameHash {
+    using is_transparent = void;
+    std::size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
 };
-std::shared_mutex g_changeLock;
-std::unordered_map<const RE::hkbCharacter*, RateChange> g_changes;
-std::atomic_int g_changeCount{0};
-void NoteRates(const RE::hkbCharacter* character, float before, float now) {
-    std::unique_lock guard(g_changeLock);
-    const auto [it, added] = g_changes.try_emplace(character);
-    auto& c = it->second;
-    if (added)
-        c.last = before;
-    else if (c.used.load(std::memory_order_relaxed))
-        c.last = c.now;
-    c.now = now;
-    c.used.store(false, std::memory_order_relaxed);
-    g_changeCount.store(static_cast<int>(g_changes.size()), std::memory_order_release);
-}
-void SettleRates(const RE::hkbCharacter* character) {
-    if (g_changeCount.load(std::memory_order_acquire) <= 0) return;
-    std::unique_lock guard(g_changeLock);
-    const auto it = g_changes.find(character);
-    if (it == g_changes.end() || !it->second.used.load(std::memory_order_relaxed)) return;
-    g_changes.erase(it);
-    g_changeCount.store(static_cast<int>(g_changes.size()), std::memory_order_release);
-}
-void ClearRates() {
-    std::unique_lock guard(g_changeLock);
-    g_changes.clear();
-    g_changeCount.store(0, std::memory_order_release);
-}
+using NameSet = std::unordered_set<std::string, NameHash, std::equal_to<>>;
+std::mutex g_ladderClipLock;
+NameSet g_ladderClipNames;                                    // g_ladderClipLock, graph pass
+std::atomic<std::shared_ptr<const NameSet>> g_ladderClips;     // published copy, read by the clip hook
+std::atomic<float> g_playerLadderStep{1.0f};
 
-// The graph's rate variables, written when the actor's Speed (or a file speed) changed since they were last written.
-// The stamp is the Speed written plus 10000 per file speed generation. A Speed within kRateSlack of the one written
-// keeps the rates: an NPC following a path wavers by fractions of a unit from frame to frame, and each write is one
-// engine call per rate variable (about 60). The feet are off by at most that share.
-void Rates(RE::BShkbAnimationGraph* graph, float speed) {
-    static const RE::BSFixedString stampName{kStampVariable};
-    constexpr float kRateSlack = 0.005f, kRateSlackMin = 0.5f;
-    float old = 0.0f;
-    if (!graph->GetGraphVariableFloat(stampName, old)) return;  // no bound clip in this graph
-    const float base = 10000.0f * static_cast<float>(g_generation.load(std::memory_order_relaxed));
-    if (old >= base && old < base + 10000.0f &&
-        std::fabs(speed - (old - base)) <= std::max(kRateSlackMin, kRateSlack * speed)) {
-        SettleRates(std::addressof(graph->characterInstance));
-        return;
-    }
-    const auto view = g_rateView.load();
-    if (!view) return;
-    // Never written before (0): the clips played at no Speed of ours.
-    if (old >= 10000.0f) NoteRates(std::addressof(graph->characterInstance), std::fmod(old, 10000.0f), speed);
-    for (const auto& r : *view) graph->SetGraphVariableFloat(r.name, Gait::PlayRate(speed, r.fileSpeed));
-    graph->SetGraphVariableFloat(stampName, speed + base);
-}
+// A graph was bound (RebindDirection / BindSwitch): until then no actor has a graph to step.
+std::atomic_bool g_any{false};
 
 // The values step once a frame for each actor, before the engine updates it.
 //   NPCs: Actor::Update (vfunc 0xAD) of Character, with the frame's length read from the engine: the engine passes
@@ -377,101 +310,104 @@ struct UpdateAnimation {
         if (actor && seconds > 0.0f) Step(actor, seconds);
         func(actor, delta);
     }
-    // Each of the actor's graphs that has the split's variables, the inactive ones too. The actor's own Get/Set reach
-    // its active graph only: in first person the player's is the first-person graph, which has none of them, and the
-    // third-person graph kept its last values for as long as the view lasted (11-20, measured: AI_Gait read 0 in first
-    // person and stayed 1.001 through a first-person run; a set from first person did not reach it). The third-person
-    // body still shows there (the shadow, first-person body mods).
-    // Speed, Direction and SpeedSampled are the actor's: read from its active graph (the first-person graph has Speed:
-    // 365 while running, 11-20), from the stepped graph's own when the active one lacks them.
+    // Each of the actor's graphs that has the held direction or a switch, the inactive ones too. The actor's own
+    // Get/Set reach its active graph only: in first person the player's is the first-person graph, which has none of
+    // them, and the third-person graph kept its last values for as long as the view lasted (11-20, measured). The
+    // third-person body still shows there (the shadow, first-person body mods).
+    // Speed and Direction are the actor's: read from its active graph (the first-person graph has Speed: 365 while
+    // running, 11-20), from the stepped graph's own when the active one lacks them.
     static void Step(RE::Actor* actor, float delta) {
-        static const RE::BSFixedString gait{kGaitVariable};
         static const RE::BSFixedString speedName{"Speed"};
-        static const RE::BSFixedString sampled{"SpeedSampled"};
         static const RE::BSFixedString direction{"Direction"};
+        static const RE::BSFixedString sampled{"SpeedSampled"};
         static const RE::BSFixedString heldDirection{kDirectionVariable};
-        static const RE::BSFixedString walkOnly{kWalkOnlyVariable};
         static const RE::BSFixedString offName{kOffVariable};
-        if (!g_anySplit.load(std::memory_order_relaxed)) return;
+        static const RE::BSFixedString anchorName{kTurnAnchorVariable};
+        static const RE::BSFixedString holdName{kTurnHoldVariable};
+        static const RE::BSFixedString ladderName{kLadderSpeedVariable};
+        static const RE::BSFixedString ladderHoldName{kLadderHoldVariable};
+        if (!g_any.load(std::memory_order_relaxed)) return;
         RE::BSAnimationGraphManagerPtr manager;
         if (!actor->GetAnimationGraphManager(manager) || !manager) return;
         const bool enabled = g_enabled.load(std::memory_order_relaxed);
+        // The ladders' axis (LadderHold): whether a lower action holds the locomotion, whether the actor runs and
+        // moves and whether it stops (the player only, standing with no movement key: a side turn held on its keys
+        // also stands for a moment as it ends, 12-04 user report "the side turns went wrong"), read once at the first
+        // graph that has the axis.
+        bool ladderRead = false, kept = false, runningMoving = false, standing = false;
+        float actorSpeed = 0.0f;
         // The actor's values, read once at the first graph that needs them.
         const auto activeIndex = manager->GetRuntimeData().activeGraph;
         std::uint32_t index = 0;
-        bool read = false, hasSpeed = false, hasDirection = false, hasSampled = false;
-        float speed = 0.0f, now = 0.0f, actorSampled = 0.0f, speedMult = 100.0f;
-        const float cap = FrameworkSettings::Get().maxRateSpeedMult;
+        bool read = false, hasSpeed = false, hasDirection = false;
+        bool stepWritten = false;
+        float speed = 0.0f, now = 0.0f;
         for (auto& graph : manager->graphs) {
             const bool active = index++ == activeIndex;
             if (!graph) continue;
-            float value = 0.0f;
-            if (!graph->GetGraphVariableFloat(gait, value)) continue;  // not a graph the split patched
+            // The own trees' switches: vanilla's nodes while <Locomotion> is off.
+            int off = 0;
+            if (graph->GetGraphVariableInt(offName, off) && off != (enabled ? 0 : 1))
+                graph->SetGraphVariableInt(offName, enabled ? 0 : 1);
+            float axisNow = 0.0f, sampledNow = 0.0f;
+            if (graph->GetGraphVariableFloat(ladderName, axisNow) && graph->GetGraphVariableFloat(sampled, sampledNow)) {
+                if (!ladderRead) {
+                    ladderRead = true;
+                    float ignored = 0.0f;
+                    kept = enabled && LowerMotion::HeldSpeed(actor->GetFormID(), ignored);
+                    const auto* state = actor->AsActorState();
+                    const bool speedRead = actor->GetGraphVariableFloat(speedName, actorSpeed);
+                    runningMoving = state && (state->actorState1.running || state->IsSprinting()) && speedRead &&
+                                    actorSpeed > 0.0f;
+                    standing = speedRead && actorSpeed <= 0.0f && actor->IsPlayerRef() &&
+                               !InputSink::Get()->AnyMoveInput();
+                }
+                float timer = 0.0f;
+                graph->GetGraphVariableFloat(ladderHoldName, timer);
+                const float timerBefore = timer;
+                const float next = LadderHold::Step(axisNow, sampledNow, kept, runningMoving, standing, delta, timer);
+                if (next != axisNow) graph->SetGraphVariableFloat(ladderName, next);
+                if (timer != timerBefore) graph->SetGraphVariableFloat(ladderHoldName, timer);
+                // The player stopping after a lower action: the ladders' clips slow with the Speed and stand still.
+                if (actor->IsPlayerRef() && !stepWritten) {
+                    stepWritten = true;
+                    float step = 1.0f;
+                    if (enabled && !kept && timer != 0.0f && !InputSink::Get()->AnyMoveInput())
+                        step = next > 1.0f ? std::clamp(actorSpeed / next, 0.0f, 1.0f) : 0.0f;
+                    const float before = g_playerLadderStep.exchange(step, std::memory_order_relaxed);
+                    if ((before < 1.0f) != (step < 1.0f))
+                        logger::debug("[Locomotion] player stopping after a lower action: ladder clips {} (Speed {:.0f}, axis {:.0f})",
+                            step < 1.0f ? "slow down" : "play on", actorSpeed, next);
+                }
+            }
+            float held = 0.0f;
+            if (!graph->GetGraphVariableFloat(heldDirection, held)) continue;  // no direction blend of ours
             if (!read) {
                 read = true;
                 hasSpeed = actor->GetGraphVariableFloat(speedName, speed);
                 hasDirection = actor->GetGraphVariableFloat(direction, now);
-                hasSampled = actor->GetGraphVariableFloat(sampled, actorSampled);
-                if (const auto* values = actor->AsActorValueOwner())
-                    speedMult = values->GetActorValue(RE::ActorValue::kSpeedMult);
             }
             float graphSpeed = speed;
             if (!hasSpeed && !graph->GetGraphVariableFloat(speedName, graphSpeed)) continue;
-            float axis = actorSampled;  // vanilla's axis, for the split turned off
-            if (!hasSampled) graph->GetGraphVariableFloat(sampled, axis);
-            // Under a lower action the locomotion goes on as it was (runtime/MoveHold.h): its Speed, gait and Direction.
-            float heldSpeed = 0.0f;
-            const bool kept = LowerMotion::HeldSpeed(actor->GetFormID(), heldSpeed);
-            if (kept) graphSpeed = heldSpeed;
-            float next = value;
-            float share = (std::clamp(value, kMinAxis, kRunAxis) - kMinAxis) / (kRunAxis - kMinAxis);
-            if (kept) {
-                if (enabled) Rates(graph.get(), Gait::RateSpeed(graphSpeed, speedMult, cap, share));
-            } else if (enabled) {
-                const auto* state = actor->AsActorState();
-                bool running = state->actorState1.running || state->IsSprinting();
-                // A gamepad keeps the running state and sets the Speed by the stick's tilt (12-04 user report: a
-                // light tilt played the run, slowly; measured Speed 16..30 against a walk of 80, the share held at the
-                // running floor 0.25 and the upper body is the run's while they mix). While the player tilts the
-                // stick the gait follows the Speed as a walk's does; the running rule is left for the stop.
-                if (running && actor->IsPlayerRef() && InputSink::Get()->StickMoving()) running = false;
-                share = Gait::NextShare(share, running, graphSpeed, actor->GetWalkSpeed(), delta);
-                next = kMinAxis + (kRunAxis - kMinAxis) * share;
-                Rates(graph.get(), Gait::RateSpeed(graphSpeed, speedMult, cap, share));
-            } else
-                next = axis;
-            if (next != value) graph->SetGraphVariableFloat(gait, next);
-            // Moving while blocking: the walk clip, or vanilla's axis with the split off.
-            float walkValue = 0.0f;
-            if (graph->GetGraphVariableFloat(walkOnly, walkValue)) {
-                const float walkNext = enabled ? kMinAxis : axis;
-                if (walkNext != walkValue) graph->SetGraphVariableFloat(walkOnly, walkNext);
+            float graphDirection = now;
+            if (!hasDirection && !graph->GetGraphVariableFloat(direction, graphDirection)) continue;
+            // Under a lower action the locomotion goes on as it was (runtime/MoveHold.h): its direction too.
+            if (float heldSpeed = 0.0f; LowerMotion::HeldSpeed(actor->GetFormID(), heldSpeed)) continue;
+            // Held while the speed is 0. As a diagonal stop ends the engine turns Direction to the straight side in
+            // one frame (front-left 0.875 -> left 0.75, 11-15), switching the direction blend from one ladder to
+            // another while the stop's cross-fade still shows it. Moving, it follows Direction (TurnStep).
+            float nextDirection = enabled && graphSpeed <= 0.0f ? held : graphDirection;
+            if (enabled) {
+                float anchor = 0.0f, hold = 0.0f;
+                const bool tracked =
+                    graph->GetGraphVariableFloat(anchorName, anchor) && graph->GetGraphVariableFloat(holdName, hold);
+                const float anchorBefore = anchor, holdBefore = hold;
+                nextDirection = TurnStep(actor, graph.get(), active, held, nextDirection, graphSpeed, delta,
+                    tracked ? &anchor : nullptr, tracked ? &hold : nullptr);
+                if (tracked && anchor != anchorBefore) graph->SetGraphVariableFloat(anchorName, anchor);
+                if (tracked && hold != holdBefore) graph->SetGraphVariableFloat(holdName, hold);
             }
-            // The own trees' switches: vanilla's nodes while the split is off.
-            int off = 0;
-            if (graph->GetGraphVariableInt(offName, off) && off != (enabled ? 0 : 1))
-                graph->SetGraphVariableInt(offName, enabled ? 0 : 1);
-            // Direction: held while the speed is 0. As a diagonal stop ends the engine turns Direction to the
-            // straight side in one frame (front-left 0.875 -> left 0.75, 11-15), switching the direction blend from
-            // one ladder to another while the stop's cross-fade still shows it. Moving, it follows Direction at once.
-            float held = 0.0f, graphDirection = now;
-            if (!kept && graph->GetGraphVariableFloat(heldDirection, held) &&
-                (hasDirection || graph->GetGraphVariableFloat(direction, graphDirection))) {
-                float nextDirection = enabled && graphSpeed <= 0.0f ? held : graphDirection;
-                if (enabled) {
-                    static const RE::BSFixedString anchorName{kTurnAnchorVariable};
-                    static const RE::BSFixedString holdName{kTurnHoldVariable};
-                    float anchor = 0.0f, hold = 0.0f;
-                    const bool tracked = graph->GetGraphVariableFloat(anchorName, anchor) &&
-                                         graph->GetGraphVariableFloat(holdName, hold);
-                    const float anchorBefore = anchor, holdBefore = hold;
-                    nextDirection = TurnStep(actor, graph.get(), active, held, nextDirection, graphSpeed, delta,
-                        tracked ? &anchor : nullptr, tracked ? &hold : nullptr);
-                    if (tracked && anchor != anchorBefore) graph->SetGraphVariableFloat(anchorName, anchor);
-                    if (tracked && hold != holdBefore) graph->SetGraphVariableFloat(holdName, hold);
-                }
-                if (nextDirection != held) graph->SetGraphVariableFloat(heldDirection, nextDirection);
-            }
+            if (nextDirection != held) graph->SetGraphVariableFloat(heldDirection, nextDirection);
         }
     }
     static inline REL::Relocation<decltype(thunk)> func;
@@ -489,23 +425,7 @@ struct PlayerUpdateAnimation {
 };
 }  // namespace
 
-void SetEnabled(bool on) {
-    g_enabled.store(on);
-    if (!on) ClearRates();
-}
-
-float StepScale(const RE::hkbClipGenerator* clip, const RE::hkbCharacter* character) {
-    if (g_changeCount.load(std::memory_order_acquire) <= 0 || !clip || !character) return 1.0f;
-    // A split's clip: LocomotionSplit's copies are named <source>_AIw.., _AIr.. and _AIS.. (stance).
-    const char* name = clip->name.c_str();
-    const char* tag = name ? std::strstr(name, "_AI") : nullptr;
-    if (!tag || (tag[3] != 'w' && tag[3] != 'r' && tag[3] != 'S') || !IsRateBinding(clip)) return 1.0f;
-    std::shared_lock guard(g_changeLock);
-    const auto it = g_changes.find(character);
-    if (it == g_changes.end()) return 1.0f;
-    it->second.used.store(true, std::memory_order_relaxed);
-    return Gait::StepScale(it->second.last, it->second.now);
-}
+void SetEnabled(bool on) { g_enabled.store(on); }
 
 void ResetOnLoad() {
     {
@@ -517,8 +437,33 @@ void ResetOnLoad() {
         std::scoped_lock guard(g_engineLock);
         g_engineTurns.clear();
     }
-    ClearRates();
     g_pivot = Pivot{};
+    g_playerLadderStep.store(1.0f);
+}
+
+void NoteLadderClips(RE::hkbNode* ladder) {
+    if (!ladder || !NodeFactory::SameVTable(ladder, RE::VTABLE_hkbBlenderGenerator)) return;
+    const auto* blender = reinterpret_cast<const Havok::BlenderGeneratorLayout*>(ladder);
+    std::scoped_lock guard(g_ladderClipLock);
+    bool added = false;
+    for (int i = 0; i < blender->children._size; ++i) {
+        const auto* child = blender->children._data[i];
+        auto* generator = child ? reinterpret_cast<RE::hkbNode*>(child->generator) : nullptr;
+        if (!generator || !NodeFactory::SameVTable(generator, RE::VTABLE_hkbClipGenerator)) continue;
+        const char* name = NodeFactory::NodeName(generator);
+        if (name && *name) added |= g_ladderClipNames.emplace(name).second;
+    }
+    if (added) g_ladderClips.store(std::make_shared<const NameSet>(g_ladderClipNames));
+}
+
+float LadderClipStep(const RE::hkbClipGenerator* clip, const RE::hkbContext& context) {
+    const float step = g_playerLadderStep.load(std::memory_order_relaxed);
+    if (step >= 1.0f || !clip) return 1.0f;
+    auto* actor = ClipHooks::ActorForContext(context);
+    if (!actor || !actor->IsPlayerRef()) return 1.0f;
+    const char* name = clip->name.c_str();
+    const auto names = g_ladderClips.load();
+    return name && names && names->contains(std::string_view(name)) ? step : 1.0f;
 }
 
 void NoteCyclicEvent(RE::Actor* actor) {
@@ -534,39 +479,24 @@ void NoteCyclicEvent(RE::Actor* actor) {
     g_engineTurns.emplace_back(id, now);
 }
 
-bool Rebind(RE::hkbBehaviorGraph* graph, RE::hkbNode* blender) {
-    const bool done = RebindParameter(graph, blender, "blendParameter", "SpeedSampled", kGaitVariable, true, kMinAxis);
-    if (done) g_anySplit.store(true);
-    return done;
-}
-bool RebindWalk(RE::hkbBehaviorGraph* graph, RE::hkbNode* blender) {
-    const bool done =
-        RebindParameter(graph, blender, "blendParameter", "SpeedSampled", kWalkOnlyVariable, true, kMinAxis);
-    if (done) g_anySplit.store(true);
-    return done;
-}
-bool RebindStance(RE::hkbBehaviorGraph* graph, RE::hkbNode* blender) {
-    return RebindParameter(graph, blender, "blendParameter", "SpeedSampled", kStanceVariable, true, 0.0f);
-}
 bool RebindDirection(RE::hkbBehaviorGraph* graph, RE::hkbNode* cyclic) {
     const bool done = RebindParameter(graph, cyclic, "fBlendParameter", "Direction", kDirectionVariable, false);
     if (done) {
+        g_any.store(true);
         EnsureVariable(graph, kTurnAnchorVariable, 0.0f);
         EnsureVariable(graph, kTurnHoldVariable, 0.0f);
     }
     return done;
 }
 
-bool IsRateBinding(const RE::hkbNode* clip) {
-    const auto* set = clip ? clip->variableBindingSet.get() : nullptr;
-    if (!set || !NodeFactory::SameVTable(set, RE::VTABLE_hkbVariableBindingSet) || set->bindings._size != 1 ||
-        !set->bindings._data || set->indexOfActivationBinding >= 0)
-        return false;
-    const auto& b = set->bindings._data[0];
-    const char* path = BindingPath(b);
-    return path && std::strcmp(path, "playbackSpeed") == 0 && static_cast<std::int8_t>(b.bindingMode) == 0;
+bool RebindLadderSpeed(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder) {
+    const bool done = RebindParameter(graph, ladder, "blendParameter", "SpeedSampled", kLadderSpeedVariable, true);
+    if (done) {
+        g_any.store(true);
+        EnsureVariable(graph, kLadderHoldVariable, 0.0f);
+    }
+    return done;
 }
-void SetRateSample(RE::hkbVariableBindingSet* sample) { g_rateSample.store(sample); }
 
 void NoteSwitchSample(RE::hkbBehaviorGraph* graph, RE::hkbNode* selector) {
     if (g_switchSample.load() || !selector) return;
@@ -616,88 +546,8 @@ bool BindSwitch(RE::hkbBehaviorGraph* graph, RE::hkbNode* selector) {
     set->indexOfActivationBinding = -1;
     selector->variableBindingSet.reset(set);
     selector->areBindablesCached = false;
+    g_any.store(true);
     return true;
-}
-
-bool BindRate(RE::hkbBehaviorGraph* graph, RE::hkbNode* clip, float fileSpeed, std::string_view ownFile) {
-    auto* sample = g_rateSample.load();
-    auto* data = graph ? graph->data.get() : nullptr;
-    if (!sample || !clip || fileSpeed < 1.0f || !data || !data->stringData || !data->variableInitialValues)
-        return false;
-    const auto file = Lower(ownFile);
-    std::string name;
-    {
-        // The variable's name: by file speed, or one per dedicated file (its number in the table).
-        std::lock_guard lock(g_rateMutex);
-        if (file.empty())
-            name = fmt::format("AI_Rate{}", std::lround(fileSpeed * 10.0f));
-        else {
-            std::size_t index = g_rates.size();
-            for (std::size_t i = 0; i < g_rates.size(); ++i)
-                if (g_rates[i].ownFile == file) index = i;
-            name =
-                index < g_rates.size() ? std::string(g_rates[index].name.c_str()) : fmt::format("AI_RateFile{}", index);
-        }
-    }
-    auto& names = data->stringData->variableNames;
-    if (names._size != data->variableInfos._size) return false;
-    int variable = NodeFactory::FindName(names, name.c_str());
-    if (variable < 0) {
-        const int count = names._size;
-        variable = data->AddFloatVariable(RE::hkStringPtr(name.c_str()), 1.0f);
-        if (variable != count || names._size != count + 1) return false;
-    }
-    if (EnsureVariable(graph, kStampVariable) < 0) return false;
-    // A copy of the sample set with its one binding pointed at the variable.
-    auto* set = static_cast<RE::hkbVariableBindingSet*>(NodeFactory::AllocZero(sizeof(RE::hkbVariableBindingSet)));
-    auto* item = static_cast<Binding*>(NodeFactory::AllocZero(sizeof(Binding)));
-    std::memcpy(set, sample, sizeof(*set));
-    NodeFactory::InitRefObj(set, RE::VTABLE_hkbVariableBindingSet);
-    *item = sample->bindings._data[0];
-    item->variableIndex = variable;
-    NodeFactory::OwnArray(set->bindings, item, 1);
-    clip->variableBindingSet.reset(set);
-    clip->areBindablesCached = false;
-    std::lock_guard lock(g_rateMutex);
-    for (const auto& r : g_rates)
-        if (_stricmp(r.name.c_str(), name.c_str()) == 0) return true;
-    g_rates.push_back({RE::BSFixedString{name.c_str()},
-        file.empty() ? static_cast<float>(std::lround(fileSpeed * 10.0f)) / 10.0f : fileSpeed, file, false});
-    if (!file.empty()) ++g_waiting;
-    PublishLocked();
-    return true;
-}
-
-bool WantsFileSpeed(const char* animationPath) {
-    if (g_waiting.load(std::memory_order_relaxed) <= 0 || !animationPath) return false;
-    const auto pending = g_pendingFiles.load();
-    if (!pending) return false;
-    for (const auto& file : *pending)
-        if (_stricmp(file.c_str(), animationPath) == 0) return true;
-    return false;
-}
-
-void FileSpeedKnown(const char* animationPath, float speed) {
-    if (!animationPath) return;
-    const auto file = Lower(animationPath);
-    std::lock_guard lock(g_rateMutex);
-    bool changed = false;
-    for (auto& r : g_rates) {
-        if (r.known || r.ownFile != file) continue;
-        r.known = true;
-        --g_waiting;
-        if (speed >= 1.0f) {
-            logger::info("[Locomotion] {}: its own ground speed {:.1f} (animmotion; was the vanilla file's {:.1f})",
-                animationPath, speed, r.fileSpeed);
-            r.fileSpeed = speed;
-            changed = true;
-        } else
-            logger::info("[Locomotion] {}: no animmotion annotation, it keeps the vanilla file's ground speed {:.1f}",
-                animationPath, r.fileSpeed);
-    }
-    // The new speed is published before the generation steps: an actor that sees the new generation writes it.
-    PublishLocked();
-    if (changed) ++g_generation;
 }
 
 void Install() {

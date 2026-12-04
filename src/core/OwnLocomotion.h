@@ -37,16 +37,17 @@
 // (which convert annotations) two sets of sync points and the stops shook (CopyTree). A clip that falls back to a
 // source file shares the source clip's trigger array and flags. The variable binding sets are shared with the source.
 //
-// The copy's direction blenders are then split like any other set's (sets 2HW, H2H, Block2HW, BlockH2H); the
-// vanilla record they are checked against is the source kind's (VanillaLadders::Find). A clip that plays an own
-// file gets a rate variable of its own, whose ground speed the file's animmotion annotations replace when the clip
-// is first activated (core/LocomotionDrive.h FileSpeedKnown); without them it is the source file's.
+// The copy's direction blenders then hold their direction like any other set's (sets 2HW, H2H, Block2HW, BlockH2H);
+// the vanilla record they are checked against is the source kind's (VanillaLadders::Find). The copy's slots keep the
+// source ladder's weights and playback speeds, so an own file is made to step as the source clip it stands in for: its
+// ground speed and its cycle length (the vanilla synced blend mixes the cycle lengths; 12-04). Its animmotion
+// annotations are not read.
 //
 // Self-check before anything is changed (any failure: one warning, the graph is left as it was): the tagging
 // generators have the expected iState; the source cyclic generator, its direction blend and the eight direction
 // blenders are found with the expected vtables and the source prefix; every direction blender's children are
 // hkbClipGenerator; the per-instance arrays are empty (templates); for H2H, state 0 of Melee_Direction_Behavior names
-// 1HM_iStateGen. Third-person character project only (LocomotionSplit::Apply's caller).
+// 1HM_iStateGen. Third-person character project only (LocomotionGraph::Apply's caller).
 namespace AnimationInjector::OwnLocomotion {
 
 // The files the own trees play: for every weapon with use="own", every file of its source kind's direction ladders of
@@ -57,8 +58,6 @@ namespace AnimationInjector::OwnLocomotion {
 // share the graphs and so the clips' binding indices, give each file the same index. (11-14: indexing only the
 // project that ran the graph pass made the other project's clips play another mod's animations at those indices.)
 const std::vector<std::string>& Files();
-// Whether `file` is one of Files() (found on disk), ignoring case: a <Stance> file the ladders may play.
-bool Listed(const std::string& file);
 
 struct Built {
     std::vector<RE::hkbNode*> directionBlenders;  // the eight <prefix>_<Direction>Blend, for the ladder pass
@@ -68,7 +67,7 @@ struct Built {
     int fallbackFiles = 0;                        // clips that play the source file (no own file, or no index)
 };
 
-// The nodes of Melee_Locomotion_Behavior the trees hang from (LocomotionSplit::Apply's walk finds them by name).
+// The nodes of Melee_Locomotion_Behavior the trees hang from (LocomotionGraph::Apply's walk finds them by name).
 struct Found {
     RE::hkbNode* tag2HW = nullptr;    // 2HW_iStateGen
     RE::hkbNode* tag2HM = nullptr;    // 2HM_iStateGen
@@ -77,22 +76,22 @@ struct Found {
     RE::hkbNode* weapons = nullptr;   // Melee_Direction_Behavior (hkbStateMachine; its state 0 is unarmed)
 };
 
-// Melee_Locomotion_Behavior, before its blenders are split. Empty `directionBlenders`: a check failed, or `room`
+// Melee_Locomotion_Behavior, before its direction blends are bound. Empty `directionBlenders`: a check failed, or `room`
 // (the node id budget, asked with the number of nodes the tree needs) refused, and nothing was changed. `copies` gets
 // one entry per clip of the copy (source = the clip it copies); queue them before any copy made from them.
 Built Build(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacter* character, const Found& found,
     std::vector<AnimData::ClipCopy>& copies, const std::function<bool(std::size_t)>& room);
 
 // A switch at a place where an own tree replaced vanilla's node: a two-way hkbManualSelectorGenerator (a copy of a
-// vanilla one, LocomotionDrive::SwitchSample) that plays `mod` while the split is on and `vanilla` while it is off
-// (LocomotionDrive::kOffVariable), so LocomotionSplit::Toggle compares the mod with the game without it (11-20, user
+// vanilla one, LocomotionDrive::SwitchSample) that plays `mod` while <Locomotion> is on and `vanilla` while it is off
+// (LocomotionDrive::kOffVariable), so LocomotionGraph::Toggle compares the mod with the game without it (11-20, user
 // request: until then the toggle left the own trees' files and whole-body movement on). The change is not blended.
-// Returns `mod` itself (the place then keeps the mod's node with the split off too, as before; one warning) when
+// Returns `mod` itself (the place then keeps the mod's node with <Locomotion> off too, as before; one warning) when
 // there is no sample, the binding cannot be made, or `room` refuses the one node.
 RE::hkbNode* Switch(RE::hkbBehaviorGraph* graph, RE::hkbNode* mod, RE::hkbNode* vanilla, const char* name,
     const std::function<bool(std::size_t)>& room);
 
-// BlockBehavior, before its blenders are split. Moving while blocking picks its locomotion by iRightHandType in
+// BlockBehavior, before its direction blends are bound. Moving while blocking picks its locomotion by iRightHandType in
 // Shd_Locomotion_MSG (`selector`), whose entry for the weapon (2HW 6, H2H 0) is the source kind's (2HM 5, 1HM 1). The
 // same copy of that tree is made (the block graph's own clips: their triggers carry its event ids) and the weapon's
 // entry points at it; its direction blenders take the Block2HW / BlockH2H rows. Block locomotion is the lower body

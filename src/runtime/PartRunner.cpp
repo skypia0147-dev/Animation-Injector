@@ -53,6 +53,8 @@ struct Layer {
     // the action's first frame.
     bool carried = false;
     RE::NiPoint3 carry;
+    // Seconds since the player let go of the movement keys while it plays (< 0 held or none, MoveHold::kLetGo).
+    float letGo = -1.0f;
     float askedAt = 0.0f;
     std::vector<bool> timedFired;
 };
@@ -62,8 +64,6 @@ struct Entry {
     bool wasSprinting = false;
     float stand = 0.0f, standWritten = -1.0f;  // the upper layer's standing amount (UpperLayer::SetStand)
     bool aimWritten = false;                   // UpperLayer::SetAim given (facing="camera")
-    float stanceWritten = 0.0f;                // kStanceVariable as last written (<Stance>)
-    float stanceLogged = 0.0f;
     float aimLogged = 0.0f;
     bool drove = false;  // a lower action turned bAnimationDriven on (given back when it is gone)
     std::array<Layer, kBodyLayers> layers;
@@ -177,34 +177,6 @@ void UpdateAim(RE::Actor* actor, Entry& e, float delta) {
             playerCamera ? playerCamera->GetRuntimeData2().yaw : 0.0f, actor->GetAngleZ(), third != nullptr, yaw, up);
     }
 }
-// <Stance> (runtime/LadderSpec.h): while an upper-body part action plays, the legs move onto the stance files by how
-// far its clip turns the chest (UpperLayer::StanceTurn), times the layer's weight: kStanceVariable -1 (left) .. 1
-// (right). 0 otherwise.
-void UpdateStance(RE::Actor* actor, Entry& e, float delta) {
-    static const RE::BSFixedString name{kStanceVariable};
-    const auto& locomotion = Actions::Locomotion();
-    const auto& l = e.layers[0];
-    float value = 0.0f, turn = 0.0f;
-    bool measured = false;
-    if (locomotion.AnyStance() && l.phase != Phase::kIdle && l.w > 0.0f) {
-        ForGraphs(actor, [&](RE::BShkbAnimationGraph& g) {
-            if (!measured) measured = UpperLayer::StanceTurn(&g.characterInstance, turn);
-        });
-        if (measured)
-            value = (StanceShare(locomotion.Stance(StanceSide::kRight), -turn) -
-                        StanceShare(locomotion.Stance(StanceSide::kLeft), turn)) *
-                    std::min(l.w, 1.0f);
-    }
-    if (value != e.stanceWritten) {
-        ForGraphs(actor, [&](RE::BShkbAnimationGraph& g) { g.SetGraphVariableFloat(name, value); });
-        e.stanceWritten = value;
-    }
-    if (measured && (e.stanceLogged -= delta) <= 0.0f) {
-        e.stanceLogged = 1.0f;
-        logger::debug("[Stance] {:08X} '{}' chest turn {:.1f} (right negative) -> {} {:.3f}", actor->GetFormID(),
-            Actions::Spec(l.action).id, turn, kStanceVariable, value);
-    }
-}
 void WriteMix(RE::Actor* actor, std::size_t layer, Layer& l) {
     if (l.mixWritten == l.mix) return;
     ForGraphs(actor, [&](RE::BShkbAnimationGraph& g) { g.SetGraphVariableFloat(MixName(layer), l.mix); });
@@ -283,6 +255,7 @@ void Arm(Layer& l, int action) {
     l.blendOut = spec.exitBlend >= 0.0f ? std::max(spec.exitBlend, 0.0f) : kDefaultBlend;
     l.endAsked = l.releaseAsked = false;
     l.carried = false;
+    l.letGo = -1.0f;
     l.askedAt = 0.0f;
     l.timedFired.assign(spec.pairFeatures.timed.size(), false);
 }
@@ -520,12 +493,20 @@ void DriveLower(RE::Actor* actor, Entry& e, float delta) {
                 Actions::Spec(l.action).id, l.carry.x, l.carry.y);
         }
         LowerMotion::Set(actor->GetFormID(), l.action, l.elapsed, l.elapsed - delta, l.w, l.carry);
-        // The player lets go of the movement keys: it stops, so the locomotion below does too (12-03 user report: a
-        // turn played as a stop at a stand while the upper body ran on until it ended). The kept moveStop goes now.
+        // The player lets go of the movement keys: it stops, so the locomotion below does too, its moveStop kept
+        // kLetGo seconds (runtime/MoveHold.h) and then sent. A key pressed again ends the count.
         if (e.player && !InputSink::Get()->AnyMoveInput()) {
-            LowerMotion::ReleaseMove(actor->GetFormID());
-            GiveBackMoveStop(actor->GetFormID(), actor);
-        }
+            if (l.letGo < 0.0f) {
+                l.letGo = 0.0f;
+                LowerMotion::LetGoMove(actor->GetFormID());
+            } else
+                l.letGo += delta;
+            if (l.letGo >= MoveHold::kLetGo) {
+                LowerMotion::ReleaseMove(actor->GetFormID());
+                GiveBackMoveStop(actor->GetFormID(), actor);
+            }
+        } else
+            l.letGo = -1.0f;
         bool on = false;
         if (!e.drove && actor->GetGraphVariableBool(driven, on) && !on && actor->SetGraphVariableBool(driven, true))
             e.drove = true;
@@ -604,7 +585,6 @@ void Update(float delta) {
             }
             if (actor) {
                 UpdateAim(actor, e, delta);  // forgets the aim: no action plays
-                UpdateStance(actor, e, delta);
             }
             it = e.cooldowns.empty() ? g_entries.erase(it) : std::next(it);
             continue;
@@ -731,7 +711,6 @@ void Update(float delta) {
         DriveLower(actor, e, delta);
         UpdateStand(actor, e, delta);
         UpdateAim(actor, e, delta);
-        UpdateStance(actor, e, delta);
         ++it;
     }
 }

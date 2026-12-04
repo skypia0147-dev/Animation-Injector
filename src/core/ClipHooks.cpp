@@ -113,26 +113,6 @@ struct Activate {
         // Any clip that sends a registered window's on and off events owns that window (11-02).
         if (auto* ac = a_this->animationControl.get(); ac && ac->binding && ac->binding->animation.get())
             ClipWindows::Activated(a_this, ac->binding->animation.get(), ActorForContext(a_ctx));
-        // An own locomotion tree's dedicated file: its own ground speed, read once (core/LocomotionDrive.h). The
-        // "animmotion x y z" annotations are the root's position at their times; the last one over its time is the
-        // speed the file's feet were made for.
-        if (const char* file = a_this->animationName.c_str(); LocomotionDrive::WantsFileSpeed(file))
-            if (auto* ac = a_this->animationControl.get(); ac && ac->binding && ac->binding->animation.get()) {
-                const auto* animation = ac->binding->animation.get();
-                float at = -1.0f, distance = 0.0f;
-                for (const auto& track : animation->annotationTracks)
-                    for (const auto& note : track.annotations) {
-                        const char* text = note.text.c_str();
-                        float x = 0.0f, y = 0.0f, z = 0.0f;
-                        if (text && std::strncmp(text, "animmotion ", 11) == 0 && note.time > at &&
-                            std::sscanf(text + 11, "%f %f %f", &x, &y, &z) >= 2) {
-                            at = note.time;
-                            distance = std::sqrt(x * x + y * y);
-                        }
-                    }
-                const float seconds = at > 0.0f ? at : animation->duration;
-                LocomotionDrive::FileSpeedKnown(file, seconds > 0.0f && distance > 0.0f ? distance / seconds : 0.0f);
-            }
         // A part layer's clip (body=, core/UpperLayer.h): its length, for the runner's exit time.
         if (auto* ac = a_this->animationControl.get(); ac && ac->binding && ac->binding->animation.get())
             UpperLayer::OnClipActivated(a_this, ac->binding->animation.get());
@@ -157,10 +137,10 @@ struct Activate {
     static inline REL::Relocation<decltype(thunk)> func;
 };
 
-// A split's walk and run clips: the way the blend's sync asked for (core/LocomotionDrive.h StepScale).
+// The speed ladders' clips of the player stopping after a lower action (core/LocomotionDrive.h LadderClipStep).
 struct Update {
     static void thunk(RE::hkbClipGenerator* a_this, const RE::hkbContext& a_ctx, float a_step) {
-        func(a_this, a_ctx, a_step * LocomotionDrive::StepScale(a_this, a_ctx.character));
+        func(a_this, a_ctx, a_step * LocomotionDrive::LadderClipStep(a_this, a_ctx));
     }
     static inline REL::Relocation<decltype(thunk)> func;
 };

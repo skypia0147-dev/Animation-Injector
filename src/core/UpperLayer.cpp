@@ -38,7 +38,7 @@ struct Child {
     RE::hkbNode* node;
     void* info;
 };
-// The node's generator children as the engine lists them (hkbNode virtuals 8 and 9), as LocomotionSplit's.
+// The node's generator children as the engine lists them (hkbNode virtuals 8 and 9), as LocomotionGraph's.
 int ListChildren(RE::hkbNode* node, std::vector<Child>& buffer) {
     using GetMaxFn = int (*)(RE::hkbNode*, int);
     using GetChildrenFn = void (*)(RE::hkbNode*, int, RawArr*);
@@ -99,18 +99,6 @@ struct AimValue {
 };
 std::mutex g_aimLock;
 std::vector<std::pair<const void*, AimValue>> g_aim;
-// <Stance>: the upper layer clip's own chest turn from the front by character (StanceTurn), degrees, left positive.
-std::mutex g_turnLock;
-std::vector<std::pair<const void*, float>> g_turn;
-void NoteTurn(const void* character, float degrees) {
-    std::scoped_lock guard(g_turnLock);
-    for (auto& [c, t] : g_turn)
-        if (c == character) {
-            t = degrees;
-            return;
-        }
-    g_turn.emplace_back(character, degrees);
-}
 bool AimOf(const void* character, AimValue& out) {
     std::scoped_lock guard(g_aimLock);
     for (const auto& [c, a] : g_aim)
@@ -144,7 +132,7 @@ unsigned Classify(const char* name) {
     return 0;
 }
 
-// hkbBoneWeightArray (Havok 2010.2): hkbBindable 0x30 | boneWeights hkArray<hkReal> 0x30 (as LocomotionSplit's).
+// hkbBoneWeightArray (Havok 2010.2): hkbBindable 0x30 | boneWeights hkArray<hkReal> 0x30 .
 struct BoneWeightArrayLayout {
     std::uint8_t bindable[0x30];
     RE::hkArray<float> boneWeights;
@@ -427,10 +415,6 @@ struct BlenderGenerate {
             if (!g_spineChain.empty() && ChainRotation(output, g_spineChain, spine)) {
                 ChainRotation(output, g_parentChain, parent);
                 t_kept = {context.character, spine, parent};
-                // The clip's chest heading from the spine's reference pose: how far the clip turns the upper body.
-                const Quat twist = UpperStabilize::TwistZ(UpperStabilize::Multiply(
-                    spine, {-g_spineRest[0], -g_spineRest[1], -g_spineRest[2], g_spineRest[3]}));
-                NoteTurn(context.character, 2.0f * std::atan2(twist[2], twist[3]) * 57.29578f);
             }
             return;
         }
@@ -802,22 +786,8 @@ void ClearStand() {
         std::scoped_lock guard(g_standLock);
         g_stand.clear();
     }
-    {
-        std::scoped_lock guard(g_aimLock);
-        g_aim.clear();
-    }
-    std::scoped_lock guard(g_turnLock);
-    g_turn.clear();
-}
-
-bool StanceTurn(const RE::hkbCharacter* character, float& degrees) {
-    std::scoped_lock guard(g_turnLock);
-    for (const auto& [c, t] : g_turn)
-        if (c == character) {
-            degrees = t > 180.0f ? t - 360.0f : t < -180.0f ? t + 360.0f : t;
-            return true;
-        }
-    return false;
+    std::scoped_lock guard(g_aimLock);
+    g_aim.clear();
 }
 
 void SetAim(const RE::hkbCharacter* character, bool on, float yaw, float pitch) {

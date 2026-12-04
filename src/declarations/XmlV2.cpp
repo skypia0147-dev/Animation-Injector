@@ -1788,10 +1788,10 @@ std::string triggerName(Node st) {
     for (const unsigned char c : raw) out += std::isalnum(c) ? static_cast<char>(c) : '_';
     return out;
 }
-// <Locomotion><Tree weapon use/><Except set/></Locomotion> (docs/설계-이동사다리-완충칸.md, section 7). One <Tree>
-// per weapon kind, one <Except> per set. An empty <Locomotion/> is every set.
+// <Locomotion><Tree weapon use/><Except set/></Locomotion> (runtime/LadderSpec.h). One <Tree> per weapon kind, one
+// <Except> per set. An empty <Locomotion/> is every set.
 LocomotionSpec Locomotion(Node locomotion, const std::string& sourceName) {
-    shape(locomotion, {}, {"Tree", "Except", "Stance"});
+    shape(locomotion, {}, {"Tree", "Except"});
     LocomotionSpec spec;
     spec.declared = true;
     spec.sourceName = sourceName;
@@ -1818,26 +1818,6 @@ LocomotionSpec Locomotion(Node locomotion, const std::string& sourceName) {
         auto& excepted = spec.except[static_cast<std::size_t>(*set)];
         if (excepted) fail(e, "The same set is left out twice: " + get(e, "set"));
         excepted = true;
-    }
-    // <Stance side from full walk run> (11-23): the legs while an upper-body part action's chest is turned that way.
-    for (auto s : locomotion.children("Stance")) {
-        shape(s, {"side", "from", "full", "walk", "run"});
-        const auto side = ParseStanceSide(required(s, "side"));
-        if (!side) fail(s, "side is right or left: " + get(s, "side"));
-        auto& stance = spec.stances[static_cast<std::size_t>(*side)];
-        if (stance.declared) fail(s, "The same side is set twice: " + get(s, "side"));
-        stance.declared = true;
-        stance.sourceName = sourceName;
-        stance.from = static_cast<float>(numeric(s, s.attribute("from") ? get(s, "from") : "25", 180));
-        stance.full = static_cast<float>(numeric(s, s.attribute("full") ? get(s, "full") : "45", 180));
-        if (!(stance.full > stance.from)) fail(s, "full must be greater than from");
-        stance.walk = get(s, "walk");
-        stance.run = get(s, "run");
-        if (stance.walk.empty() && stance.run.empty()) fail(s, "Set walk or run");
-        for (const auto* prefix : {&stance.walk, &stance.run})
-            if (!prefix->empty() && (prefix->ends_with(".hkx") || prefix->ends_with(".HKX")))
-                fail(s, "walk and run are paths up to the direction name (for example Animations\\bowdrawn_walk): " +
-                            *prefix);
     }
     return spec;
 }
