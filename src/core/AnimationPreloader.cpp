@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/AnimationPreloader.h"
+#include "core/HookWatch.h"
 #include "core/LoadingProgress.h"
 #include "core/NodeFactory.h"
 #include "core/AnimationLimit.h"
@@ -705,7 +706,9 @@ void Install() {
     if (files.empty()) return;
     REL::Relocation<std::uintptr_t> graph{RE::VTABLE_hkbBehaviorGraph[0]};
     UpdateHook::original = graph.write_vfunc(5, UpdateHook::thunk);
+    HookWatch::NoteSlot("AnimationPreloader UpdateHook", graph, 5);
     DeactivateHook::original = graph.write_vfunc(7, DeactivateHook::thunk);
+    HookWatch::NoteSlot("AnimationPreloader DeactivateHook", graph, 7);
     const auto paired = std::count_if(files.begin(), files.end(), [](const File& file) { return file.paired; });
     std::string note;
     if (!settings.preloadOrdinary)

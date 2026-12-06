@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/GripHold.h"
+#include "core/HookWatch.h"
 #include "RE/B/BShkbAnimationGraph.h"
 #include <algorithm>
 #include <atomic>
@@ -389,6 +390,7 @@ void ReleaseAll() {
 void Install() {
     REL::Relocation<std::uintptr_t> machine{RE::VTABLE_hkbStateMachine[0]};
     MachineGenerate::original = machine.write_vfunc(0x17, MachineGenerate::thunk);
+    HookWatch::NoteSlot("GripHold MachineGenerate", machine, 0x17);
     logger::info("[GripHold] RootBehaviorGraph generate hook installed");
 }
 

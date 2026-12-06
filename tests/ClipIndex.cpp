@@ -12,12 +12,13 @@ namespace {
 bool LinearFind(const std::vector<ActionSpec>& specs, const char* name, int& action, int& variant) {
     if (!name) return false;
     for (int a = 0; a < static_cast<int>(specs.size()); ++a) {
-        const int v = specs[a].VariantByClipName(name);
-        if (v >= 0) {
-            action = a;
-            variant = v;
-            return true;
-        }
+        const auto& clips = specs[a].clips;
+        for (int v = 0; v < static_cast<int>(clips.size()); ++v)
+            if (_stricmp(clips[v].clipName.c_str(), name) == 0) {
+                action = a;
+                variant = v;
+                return true;
+            }
     }
     return false;
 }

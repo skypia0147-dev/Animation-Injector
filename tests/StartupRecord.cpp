@@ -84,7 +84,8 @@ int Units() {
     {
         const auto during = Read(file);
         std::size_t lines = 0;
-        for (auto at = during.find("exception C0000005"); at != during.npos; at = during.find("exception C0000005", at + 1))
+        for (auto at = during.find("exception C0000005"); at != during.npos;
+            at = during.find("exception C0000005", at + 1))
             ++lines;
         Check(lines == 1, "a place is written once");
         Check(during.find("not recorded") == during.npos, "repeats do not fill the record");

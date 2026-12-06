@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/MotionHook.h"
+#include "core/HookWatch.h"
 #include "core/CallSite.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/ActionRunner.h"
@@ -195,9 +196,13 @@ void Install() {
     void* rThunk0 = tr.allocate(rh0);
     void* rThunk1 = splitR ? tr.allocate(rh1) : rThunk0;
     tr.write_call<5>(t1, tThunk0);
+    HookWatch::Note("MotionHook tThunk0", t1, 5);
     tr.write_call<5>(t2, tThunk1);
+    HookWatch::Note("MotionHook tThunk1", t2, 5);
     tr.write_call<5>(r1, rThunk0);
+    HookWatch::Note("MotionHook rThunk0", r1, 5);
     tr.write_call<5>(r2, rThunk1);
+    HookWatch::Note("MotionHook rThunk1", r2, 5);
     _installed = true;
     logger::info("[Motion] ProcessMotionData chain installed (AE={}, prevTrans={:p}/{:p}, other plugin at "
                  "sites={}{}{}{})",

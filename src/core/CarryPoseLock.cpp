@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/CarryPoseLock.h"
+#include "core/HookWatch.h"
 #include "core/PoseTrackCopy.h"
 #include "core/SeqLock.h"
 #include <array>
@@ -52,6 +53,7 @@ struct ClipGenerate {
 void Install() {
     REL::Relocation<std::uintptr_t> clip{RE::VTABLE_hkbClipGenerator[0]};
     ClipGenerate::original = clip.write_vfunc(0x17, ClipGenerate::thunk);
+    HookWatch::NoteSlot("CarryPoseLock ClipGenerate", clip, 0x17);
     logger::info("[CarryPoseLock] installed at hkbClipGenerator::Generate exit");
 }
 void Watch(std::uintptr_t target, std::uintptr_t clip, float at) {

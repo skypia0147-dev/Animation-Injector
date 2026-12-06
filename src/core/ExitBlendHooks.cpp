@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/ExitBlendHooks.h"
+#include "core/HookWatch.h"
 #include "core/ClipHooks.h"
 #include "runtime/Carry.h"
 #include "runtime/ActionRegistry.h"
@@ -391,8 +392,11 @@ void Tick(float delta) {
 void Install() {
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_hkbBlendingTransitionEffect[0]};
     Activate::func = table.write_vfunc(0x4, Activate::thunk);
+    HookWatch::NoteSlot("ExitBlendHooks Activate", table, 0x4);
     Update::func = table.write_vfunc(0x5, Update::thunk);
+    HookWatch::NoteSlot("ExitBlendHooks Update", table, 0x5);
     Deactivate::func = table.write_vfunc(0x7, Deactivate::thunk);
+    HookWatch::NoteSlot("ExitBlendHooks Deactivate", table, 0x7);
     logger::info("[ExitBlendMove] normal exit input handoff installed; blend duration preserved");
 }
 void InstallActivation() {
@@ -401,6 +405,7 @@ void InstallActivation() {
     installed = true;
     REL::Relocation<std::uintptr_t> machine{RE::VTABLE_hkbStateMachine[0]};
     LocomotionActivate::func = machine.write_vfunc(0x4, LocomotionActivate::thunk);
+    HookWatch::NoteSlot("ExitBlendHooks LocomotionActivate", machine, 0x4);
     logger::info("[ExitBlendMove] hkbStateMachine Activate hooked after every plugin (previous target {:X})",
         LocomotionActivate::func.address());
 }

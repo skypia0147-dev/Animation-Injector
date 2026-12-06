@@ -52,10 +52,6 @@ int main() {
     check(near(QteConverge::KeyScale(s, press), 1));
     check(QteConverge::KeyColor(QteOutcome::Perfect) == QteConverge::KeyColor(QteOutcome::Success));
     check(QteConverge::KeyColor(QteOutcome::Failure) != QteConverge::KeyColor(QteOutcome::None));
-    // Flash on a success only, fading fast.
-    check(near(QteConverge::Flash(press), .1 * std::exp(-2.0), 1e-6));
-    run.resultElapsed = 0;
-    check(QteConverge::Flash(run) == 0);
     // A miss drains colour in by .25 s (peak .9), holds, and gives it back by 2.1 s.
     check(QteConverge::Desat(0) == 0 && near(QteConverge::Desat(.25), .9) && near(QteConverge::Desat(1.4), .9));
     check(QteConverge::Desat(1.8) > 0 && QteConverge::Desat(1.8) < .9 && QteConverge::Desat(2.1) == 0);

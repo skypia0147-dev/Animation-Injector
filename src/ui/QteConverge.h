@@ -37,12 +37,8 @@ inline double Ui(const QteStyle& s, const QteClock& c) {
     const double shown = std::max(s.feedback, s.delay);
     return 1 - Clamp01((c.resultElapsed - (shown - .45)) / .45);
 }
-// Darkening around the band while the QTE is up (in over the first .3 s), and the brief white lift on a success.
+// Darkening around the band while the QTE is up (in over the first .3 s).
 inline double Focus(const QteStyle& s, const QteClock& c) { return .75 * Ui(s, c) * Clamp01(c.elapsed / .3); }
-inline double Flash(const QteClock& c) {
-    if (c.outcome == QteOutcome::None || c.outcome == QteOutcome::Failure) return 0;
-    return .1 * Quality(c.outcome) * std::exp(-c.resultElapsed * 10);
-}
 // A miss drains the world's colour: in by .25 s, back by 2.1 s (peak .9).
 inline constexpr double kDesatSeconds = 2.1;
 inline double Desat(double t) {

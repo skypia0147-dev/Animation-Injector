@@ -1,4 +1,5 @@
 #include "core/PairRootRuntime.h"
+#include "core/HookWatch.h"
 #include "core/NativePairAlignment.h"
 #include "core/NativePairEnd.h"
 #include "core/PairRootScale.h"
@@ -1118,10 +1119,13 @@ bool StartedSprintingFor(RE::Actor* a_actor) {
 void InstallHooks() {
     REL::Relocation<std::uintptr_t> vtbl{RE::VTABLE_PlayerCharacter[0]};
     PlayerUpdateHook::func = vtbl.write_vfunc(0xAD, PlayerUpdateHook::thunk);
+    HookWatch::NoteSlot("ActionRegistry PlayerUpdateHook", vtbl, 0xAD);
     REL::Relocation<std::uintptr_t> pcSink{RE::VTABLE_PlayerCharacter[2]};
     REL::Relocation<std::uintptr_t> npcSink{RE::VTABLE_Character[2]};
     AnimEventHook<RE::PlayerCharacter>::func = pcSink.write_vfunc(0x1, AnimEventHook<RE::PlayerCharacter>::thunk);
+    HookWatch::NoteSlot("ActionRegistry AnimEventHook<PlayerCharacter>", pcSink, 0x1);
     AnimEventHook<RE::Character>::func = npcSink.write_vfunc(0x1, AnimEventHook<RE::Character>::thunk);
+    HookWatch::NoteSlot("ActionRegistry AnimEventHook<Character>", npcSink, 0x1);
     logger::info("[Actions] hooks installed (PlayerCharacter::Update, anim event sink PC/NPC)");
 }
 

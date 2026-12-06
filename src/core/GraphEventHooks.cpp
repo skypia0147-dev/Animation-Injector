@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/GraphEventHooks.h"
+#include "core/HookWatch.h"
 #include "core/GraphInjector.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/ActionRunner.h"
@@ -133,6 +134,7 @@ struct SmHandleEvent {
 void Install() {
     REL::Relocation<std::uintptr_t> vtbl{RE::VTABLE_hkbStateMachine[0]};
     SmHandleEvent::func = vtbl.write_vfunc(0x6, SmHandleEvent::thunk);
+    HookWatch::NoteSlot("GraphEventHooks SmHandleEvent", vtbl, 0x6);
     logger::debug("[Probe] hkbStateMachine::handleEvent handoff guard installed (diagnostics optional)");
 }
 

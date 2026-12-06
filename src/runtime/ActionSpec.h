@@ -257,12 +257,6 @@ struct ActionSpec {
                 trigger.control = in->control;
             }
     }
-    int VariantByClipName(const char* a_name) const {
-        if (!a_name) return -1;
-        for (int i = 0; i < static_cast<int>(clips.size()); ++i)
-            if (_stricmp(clips[i].clipName.c_str(), a_name) == 0) return i;
-        return -1;
-    }
     // A selecting action (0.12.244): no clip, its Flow sends every route to another action. It is never injected;
     // its start gates and Flow are all it has, and the action the Flow picks is checked when it starts.
     bool SelectsOnly() const { return clips.empty() && !flow.nodes.empty(); }

@@ -75,18 +75,10 @@ inline std::optional<LadderSet> ParseLadderSet(std::string_view text) {
         if (LadderNames::kSets[i].first == text) return static_cast<LadderSet>(i);
     return std::nullopt;
 }
-inline std::optional<LadderDirection> ParseLadderDirection(std::string_view text) {
-    for (std::size_t i = 0; i < LadderNames::kDirections.size(); ++i)
-        if (LadderNames::kDirections[i].first == text) return static_cast<LadderDirection>(i);
-    return std::nullopt;
-}
 // The graph a set's blenders are looked for in: BlockBehavior for the Block sets, every other graph otherwise.
 inline constexpr const char* kBlockGraph = "BlockBehavior";
 inline bool LadderInBlock(LadderSet set) { return set >= LadderSet::kBlock1HM; }
 inline std::string_view LadderSetName(LadderSet set) { return LadderNames::kSets[static_cast<std::size_t>(set)].first; }
-inline std::string_view LadderDirectionName(LadderDirection direction) {
-    return LadderNames::kDirections[static_cast<std::size_t>(direction)].first;
-}
 // "1HM_ForwardBlend", "MT_BackwardLeftBlend", ...
 inline std::string LadderBlenderName(LadderSet set, LadderDirection direction) {
     std::string out(LadderNames::kSets[static_cast<std::size_t>(set)].second);

@@ -1,4 +1,5 @@
 #include "runtime/PartRunner.h"
+#include "core/HookWatch.h"
 #include "core/UpperLayer.h"
 #include "runtime/ActionLinks.h"
 #include "runtime/ActionRegistry.h"
@@ -759,6 +760,8 @@ void Install() {
     SprintButton::func = handler.write_vfunc(
         REL::VersionShift(0x04, RE::PlayerInputHandler::kAE1799AddedVFuncCount, SKSE::RUNTIME_SSE_1_7_99),
         SprintButton::thunk);
+    HookWatch::NoteSlot("PartRunner SprintButton", handler,
+        REL::VersionShift(0x04, RE::PlayerInputHandler::kAE1799AddedVFuncCount, SKSE::RUNTIME_SSE_1_7_99));
     logger::info("[Part] sprint button hook installed");
 }
 

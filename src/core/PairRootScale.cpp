@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/PairRootScale.h"
+#include "core/HookWatch.h"
 #include "core/GraphBoneSlot.h"
 #include "core/PoseTrackScale.h"
 #include "runtime/PairedSession.h"
@@ -80,6 +81,7 @@ struct ClipGenerate {
 void Install() {
     REL::Relocation<std::uintptr_t> clip{RE::VTABLE_hkbClipGenerator[0]};
     ClipGenerate::original = clip.write_vfunc(0x17, ClipGenerate::thunk);
+    HookWatch::NoteSlot("PairRootScale ClipGenerate", clip, 0x17);
     logger::info("[PairRootScale] installed at hkbClipGenerator::Generate exit");
 }
 void Update() {

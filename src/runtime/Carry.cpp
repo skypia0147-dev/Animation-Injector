@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/Carry.h"
+#include "core/HookWatch.h"
 #include "runtime/GameControlBindings.h"
 #include "runtime/ActorImmunity.h"
 #include "runtime/CarryOwnership.h"
@@ -173,6 +174,7 @@ void InstallActivatePrompt() {
     installed = true;
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_TESNPC[0]};
     ActivateText::original = table.write_vfunc(0x4C, ActivateText::thunk);
+    HookWatch::NoteSlot("Carry ActivateText", table, 0x4C);
     logger::info("[Carry] activation prompt hidden on a carried target (TESNPC::GetActivateText)");
 }
 // The skeleton's bone locals below its root ("NPC " bones; the root and above are the placement's).

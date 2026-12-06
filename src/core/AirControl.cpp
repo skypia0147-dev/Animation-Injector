@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/AirControl.h"
+#include "core/HookWatch.h"
 #include "core/NodeFactory.h"
 #include "runtime/ActionRegistry.h"
 #include "Settings.h"
@@ -83,6 +84,7 @@ void RegisterRoute(RE::hkbBehaviorGraph* a_graph, RE::hkbStateMachine* a_machine
 void Install() {
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_hkbStateMachine[0]};
     HandleEvent::original = table.write_vfunc(0x6, HandleEvent::thunk);
+    HookWatch::NoteSlot("AirControl HandleEvent", table, 0x6);
     logger::info("[AirControl] state-local fall filter installed (independent of debug)");
 }
 

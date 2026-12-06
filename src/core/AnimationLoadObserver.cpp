@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/AnimationLoadObserver.h"
+#include "core/HookWatch.h"
 #include "core/LoadingProgress.h"
 #include "core/NodeFactory.h"
 #include "runtime/ActionRegistry.h"
@@ -167,8 +168,11 @@ void ResetProgress() {
 void Install() {
     REL::Relocation<std::uintptr_t> vtable{RE::VTABLE_AnimationFileManagerSingleton[0]};
     Queue::func = vtable.write_vfunc(0x1, Queue::thunk);
+    HookWatch::NoteSlot("AnimationLoadObserver Queue", vtable, 0x1);
     Load::func = vtable.write_vfunc(0x2, Load::thunk);
+    HookWatch::NoteSlot("AnimationLoadObserver Load", vtable, 0x2);
     Unload::func = vtable.write_vfunc(0x3, Unload::thunk);
+    HookWatch::NoteSlot("AnimationLoadObserver Unload", vtable, 0x3);
     logger::info("[Loading] native Queue/Load/Unload observers installed");
 }
 }

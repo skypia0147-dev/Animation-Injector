@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/PairedStartHooks.h"
+#include "core/HookWatch.h"
 #include "core/PairedClipBinding.h"
 #include "core/AnimationPreloader.h"
 #include "core/NativePairAlignment.h"
@@ -8,7 +9,7 @@
 #include "core/NodeFactory.h"
 #include "core/AnimationBindingWithTriggers.h"
 #include "Settings.h"
-#include <hde64.h>
+#include "core/CallSite.h"
 
 namespace AnimationInjector::PairedStartHooks {
 namespace {
@@ -154,10 +155,11 @@ using AddFn = bool (*)(RE::BGSSynchronizedAnimationInstance*, const RE::ObjectRe
 using StartFn = bool (*)(RE::BGSSynchronizedAnimationInstance*);
 using MarkFn = bool (*)(RE::BSSynchronizedClipGenerator*, const RE::hkbContext&, RE::hkQsTransform&);
 using MoveFn = bool (*)(RE::bhkCharacterController*, const RE::hkVector4&, void*, bool);
-HasFn origHas = nullptr;
-AddFn origAdd = nullptr;
+// One original per call site: another plugin can have hooked one of two calls to the same function first.
+std::array<HasFn, 2> origHas{};
+std::array<AddFn, 2> origAdd{};
 StartFn origStart = nullptr;
-MarkFn origMark = nullptr;
+std::array<MarkFn, 2> origMark{};
 MoveFn origMove = nullptr;
 struct StartTrace {
     int marks = 0, marksOK = 0, moves = 0, movesRejected = 0;
@@ -252,15 +254,17 @@ bool MoveHook(RE::bhkCharacterController* controller, const RE::hkVector4& posit
     }
     return result;
 }
+template<std::size_t I>
 bool HasHook(void* manager, const RE::ObjectRefHandle& actor) {
-    const bool result = origHas(manager, actor);
+    const bool result = origHas[I](manager, actor);
     if (requestId)
         logger::debug("[PairStart] #{} HasActor handle={:08X} result={}", requestId, actor.native_handle(), result);
     return result;
 }
+template<std::size_t I>
 bool AddHook(
     RE::BGSSynchronizedAnimationInstance* scene, const RE::ObjectRefHandle& actor, const RE::BSFixedString& event) {
-    const bool result = origAdd(scene, actor, event);
+    const bool result = origAdd[I](scene, actor, event);
     if (requestId)
         logger::debug("[PairStart] #{} AddActor handle={:08X} event='{}' result={}", requestId, actor.native_handle(),
             event.c_str(), result);
@@ -285,10 +289,11 @@ bool StartHook(RE::BGSSynchronizedAnimationInstance* scene) {
             requestId, result, trace.marksOK, trace.marks, trace.moves, trace.movesRejected);
     return result;
 }
-bool MarkHook(RE::BSSynchronizedClipGenerator* gen, const RE::hkbContext& ctx, RE::hkQsTransform& output) {
+bool MarkWith(
+    MarkFn original, RE::BSSynchronizedClipGenerator* gen, const RE::hkbContext& ctx, RE::hkQsTransform& output) {
     PairedClipBinding::MarkScope binding(gen, ctx);
     if (!requestId) {
-        const bool result = origMark(gen, ctx, output);
+        const bool result = original(gen, ctx, output);
         if (!result) AnimationPreloader::RecoverFailedMark(ctx, gen ? gen->clipGenerator : nullptr);
         if (currentAlignment) currentAlignment->RecordNativeMark(gen, ctx.character, result, output);
         return result;
@@ -303,7 +308,7 @@ bool MarkHook(RE::BSSynchronizedClipGenerator* gen, const RE::hkbContext& ctx, R
         requestId, gen ? gen->name.c_str() : "(none)", reinterpret_cast<std::uintptr_t>(ctx.character),
         clip ? static_cast<int>(static_cast<std::int16_t>(clip->animationBindingIndex)) : -1, clip ? clip->userData : 0,
         clip && clip->animationControl.get(), before.slot, before.readable, before.loaded);
-    const bool result = origMark(gen, ctx, output);
+    const bool result = original(gen, ctx, output);
     if (!result) AnimationPreloader::RecoverFailedMark(ctx, gen ? gen->clipGenerator : nullptr);
     if (currentAlignment) currentAlignment->RecordNativeMark(gen, ctx.character, result, output);
     if (currentStart && FrameworkSettings::Get().spaceProbe) {
@@ -341,28 +346,17 @@ bool MarkHook(RE::BSSynchronizedClipGenerator* gen, const RE::hkbContext& ctx, R
         gen && gen->syncAnimPrefix.c_str() ? gen->syncAnimPrefix.c_str() : "", view.prefixTrack);
     return result;
 }
-std::vector<std::uintptr_t> FindCalls(REL::RelocationID parent, REL::RelocationID target) {
-    const auto address = parent.address();
-    DWORD64 imageBase = 0;
-    const auto* entry = ::RtlLookupFunctionEntry(address, &imageBase, nullptr);
-    const auto& text = REL::Module::get().segment(REL::Segment::textx);
-    if (!entry || imageBase + entry->BeginAddress != address) return {};
-    const auto end = imageBase + entry->EndAddress;
-    if (address < text.address() || end > text.address() + text.size() || end <= address || end - address > 0x10000)
-        return {};
-    std::vector<std::uintptr_t> sites;
-    // Decode instruction boundaries within the PE unwind range. Embedded E8
-    // bytes in operands must never be mistaken for native call sites.
-    for (auto at = address; at < end;) {
-        hde64s ins{};
-        const auto length = hde64_disasm(reinterpret_cast<const void*>(at), &ins);
-        if (!length || (ins.flags & F_ERROR) || at + length > end) return {};
-        if (length == 5 && ins.opcode == 0xE8 &&
-            at + length + static_cast<std::int32_t>(ins.imm.imm32) == target.address())
-            sites.push_back(at);
-        at += length;
-    }
-    return sites;
+template<std::size_t I>
+bool MarkHook(RE::BSSynchronizedClipGenerator* gen, const RE::hkbContext& ctx, RE::hkQsTransform& output) {
+    return MarkWith(origMark[I], gen, ctx, output);
+}
+// The calls to target inside parent: at their known places, so a call another plugin hooked first stays ours to
+// chain (CallSite::Locate), otherwise found by what they call.
+std::vector<CallSite::Site> Calls(
+    REL::RelocationID parent, REL::RelocationID target, std::span<const CallSite::Place> known, const char* label) {
+    const auto function = parent.address();
+    const auto callee = target.address();
+    return CallSite::Locate(known, callee, [&] { return CallSite::CallsIn(function, callee); }, label);
 }
 }
 Attempt::Attempt(std::uint64_t request, RE::ActorHandle initiator, RE::ActorHandle target, int action, bool chained)
@@ -395,6 +389,12 @@ Attempt::~Attempt() {
     targetHandle = previousTarget;
     preflightPlacement = previousPlacement;
 }
+// Offsets of the calls in their functions: SE 1.5.97 (Steamless image) and AE 1.6.1170 (the running game).
+constexpr CallSite::Place kStart{32049, 32803, 0x122, 0x118};
+constexpr CallSite::Place kHas[2]{{32049, 32803, 0xAA, 0xA7}, {32049, 32803, 0xC3, 0xBE}};
+constexpr CallSite::Place kAdd[2]{{32049, 32803, 0xFF, 0xF7}, {32049, 32803, 0x117, 0x10D}};
+constexpr CallSite::Place kMark[2]{{32039, 32792, 0x1F0, 0x1E6}, {32039, 32792, 0x3FC, 0x3FE}};
+constexpr CallSite::Place kMove{32039, 32792, 0x5C7, 0x5B6};
 void Install() {
     if (REL::Module::IsVR()) {
         logger::warn(
@@ -402,48 +402,63 @@ void Install() {
         return;
     }
     oarLoaded = REX::W32::GetModuleHandleW(L"OpenAnimationReplacer.dll") != nullptr;
-    const auto has = FindCalls(REL::RelocationID{32049, 32803}, REL::RelocationID{32054, 32808});
-    const auto add = FindCalls(REL::RelocationID{32049, 32803}, REL::RelocationID{32029, 32782});
-    const auto start = FindCalls(REL::RelocationID{32049, 32803}, REL::RelocationID{32039, 32792});
+    const REL::RelocationID scene{32049, 32803}, start{32039, 32792};
+    const auto has = Calls(scene, REL::RelocationID(32054, 32808), kHas, "PairStart HasActor");
+    const auto add = Calls(scene, REL::RelocationID(32029, 32782), kAdd, "PairStart AddActor");
+    const auto starts = Calls(scene, start, {&kStart, 1}, "PairStart Start");
     // The gameplay hook must not depend on optional diagnostic call sites.
-    if (start.size() != 1) {
-        logger::error("[NativePairAlign] common native Start hook unavailable: validated sites={}", start.size());
+    if (starts.size() != 1) {
+        logger::error("[NativePairAlign] common native Start hook unavailable: validated sites={}", starts.size());
         return;
     }
     auto& tr = SKSE::GetTrampoline();
-    origStart = reinterpret_cast<StartFn>(tr.write_call<5>(start[0], StartHook));
+    origStart = reinterpret_cast<StartFn>(tr.write_call<5>(starts[0].address, StartHook));
+    HookWatch::Note("PairedStartHooks StartHook", starts[0].address, 5);
     NativePairAlignment::InstallActivationHook();
     logger::info("[NativePairAlign] common native Start hook installed (automatic paired/killmove alignment)");
     // Native marks are gameplay input, not optional debug instrumentation.
-    const auto mark = FindCalls(REL::RelocationID{32039, 32792}, REL::RelocationID{62122, 63058});
+    const auto mark = Calls(start, REL::RelocationID(62122, 63058), kMark, "PairStart GetMark");
     if (mark.size() == 2) {
-        for (auto site : mark) origMark = reinterpret_cast<MarkFn>(tr.write_call<5>(site, MarkHook));
+        origMark[0] = reinterpret_cast<MarkFn>(tr.write_call<5>(mark[0].address, MarkHook<0>));
+        HookWatch::Note("PairedStartHooks MarkHook<0>", mark[0].address, 5);
+        origMark[1] = reinterpret_cast<MarkFn>(tr.write_call<5>(mark[1].address, MarkHook<1>));
+        HookWatch::Note("PairedStartHooks MarkHook<1>", mark[1].address, 5);
         logger::info("[NativePairAlign] native mark capture installed (no extra Queue/Load)");
     } else
         logger::warn("[NativePairAlign] native mark capture unavailable: sites={}; resident-only alignment retained",
             mark.size());
     // The attacker's placement is gameplay too (until 0.12.255 it was hooked only with bDebug/bSpaceProbe,
     // so a default INI never kept the chosen role still). Without it Prepare places after native Start.
-    const auto move = FindCalls(REL::RelocationID{32039, 32792}, REL::RelocationID{76421, 78260});
+    const auto move = Calls(start, REL::RelocationID(76421, 78260), {&kMove, 1}, "PairStart TryMoveTo");
     if (move.size() == 1 && mark.size() == 2) {
-        origMove = reinterpret_cast<MoveFn>(tr.write_call<5>(move[0], MoveHook));
+        origMove = reinterpret_cast<MoveFn>(tr.write_call<5>(move[0].address, MoveHook));
+        HookWatch::Note("PairedStartHooks MoveHook", move[0].address, 5);
         logger::info("[NativePairAlign] native placement redirect installed (victim keeps its position)");
     } else
         logger::warn("[NativePairAlign] native placement redirect unavailable: TryMoveTo sites={} marks={}",
             move.size(), mark.size());
     if (!FrameworkSettings::Get().debug && !FrameworkSettings::Get().spaceProbe) return;
-    if (has.size() != 2 || add.size() != 2 || start.size() != 1 || mark.size() != 2 || move.size() != 1) {
+    if (has.size() != 2 || add.size() != 2 || starts.size() != 1 || mark.size() != 2 || move.size() != 1) {
         logger::warn(
             "[PairStart] probes skipped: validated calls HasActor={} AddActor={} Start={} GetMark={} TryMoveTo={}",
-            has.size(), add.size(), start.size(), mark.size(), move.size());
+            has.size(), add.size(), starts.size(), mark.size(), move.size());
         return;
     }
-    for (auto site : has) origHas = reinterpret_cast<HasFn>(tr.write_call<5>(site, HasHook));
-    for (auto site : add) origAdd = reinterpret_cast<AddFn>(tr.write_call<5>(site, AddHook));
+    origHas[0] = reinterpret_cast<HasFn>(tr.write_call<5>(has[0].address, HasHook<0>));
+    HookWatch::Note("PairedStartHooks HasHook<0>", has[0].address, 5);
+    origHas[1] = reinterpret_cast<HasFn>(tr.write_call<5>(has[1].address, HasHook<1>));
+    HookWatch::Note("PairedStartHooks HasHook<1>", has[1].address, 5);
+    origAdd[0] = reinterpret_cast<AddFn>(tr.write_call<5>(add[0].address, AddHook<0>));
+    HookWatch::Note("PairedStartHooks AddHook<0>", add[0].address, 5);
+    origAdd[1] = reinterpret_cast<AddFn>(tr.write_call<5>(add[1].address, AddHook<1>));
+    HookWatch::Note("PairedStartHooks AddHook<1>", add[1].address, 5);
     REL::Relocation<std::uintptr_t> fm{RE::VTABLE_AnimationFileManagerSingleton[0]};
     QueueHook::original = fm.write_vfunc(1, QueueHook::thunk);
+    HookWatch::NoteSlot("PairedStartHooks QueueHook", fm, 1);
     LoadHook::original = fm.write_vfunc(2, LoadHook::thunk);
+    HookWatch::NoteSlot("PairedStartHooks LoadHook", fm, 2);
     UnloadHook::original = fm.write_vfunc(3, UnloadHook::thunk);
+    HookWatch::NoteSlot("PairedStartHooks UnloadHook", fm, 3);
     logger::debug(
         "[PairStart] native probes installed: HasActor=2 AddActor=2 Start=1 GetMark=2 TryMoveTo=1, file manager Queue/Load/Unload");
 }

@@ -92,7 +92,6 @@ public:
     // A rotation true an ended pair hands on to the action its link plays (PairFeatures::End): this runner clears it at
     // its end as if it had written it, unless it writes the mode itself first.
     void AdoptRotation();
-    int Variant() const noexcept { return _variant; }
     float Elapsed() const noexcept { return _elapsed; }
     // True once this run reached its CarryRelease time or event (reset when a run starts). The carry
     // polls it; the runner never touches the carried target.

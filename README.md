@@ -1,6 +1,6 @@
 # Animation Injector
 
-**버전 1.1.6** · [English](README_EN.md)
+**버전 1.1.7** · [English](README_EN.md)
 
 새 애니메이션을 넣으려면 보통 Nemesis나 Pandora 같은 비헤이비어 도구로 비헤이비어 그래프를 패치해야 합니다. Animation Injector는 그 과정 없이 새 애니메이션을 넣는 SKSE 프레임워크입니다.
 
@@ -98,6 +98,8 @@ XML을 직접 쓰려면 `XML_GUIDE.md`를 보세요.
 3. `문서\My Games\Skyrim Special Edition\SKSE\AnimationInjector.log`(직전 실행은 `AnimationInjector.previous.log`)를 보내 주세요. 크래시라면 크래시 로거의 로그도 함께 보내 주세요. 사용한 동작 모드와 마지막에 한 동작도 알려 주세요.
 
 게임이 메인 메뉴 전에 크래시 로그 없이 꺼지면, 한 번 더 실행한 뒤 `AnimationInjector.log`를 보내 주세요. 두 번째 실행이 첫 실행이 어느 단계에서 멈췄는지, Windows가 기록한 오류(멈춘 모듈·예외 코드)를 `[Startup]` 줄로 남깁니다.
+
+같은 로그에는 함께 설치된 SKSE 플러그인과 판(`[Plugins]`), 그리고 다른 모드가 우리 훅 위에 덧씌운 자리와 그 모드 이름(`[HookWatch]`, 첫 세이브를 불러온 뒤)이 늘 남습니다. 다른 모드와 함께 쓸 때만 생기는 문제라면 이 로그로 구성을 확인합니다.
 
 ## 크레딧
 

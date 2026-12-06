@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/ExitBlendHooks.h"
+#include "core/HookWatch.h"
 #include "core/AirControl.h"
 #include "core/CallSite.h"
 #include "core/GraphInjector.h"
@@ -17,7 +18,6 @@
 #include "core/OwnLocomotion.h"
 #include "core/LocomotionGraph.h"
 #include "core/UpperLayer.h"
-#include "core/StringPoolWatch.h"
 #include <atomic>
 #include <bit>
 #include <format>
@@ -2464,8 +2464,6 @@ HkbSymbolIdMap* SymbolHook(RE::hkbBehaviorGraph* a_master, const RE::BSScrapArra
             return root && (renumbering || CountNodes(root) + nodes + kNodeIdsKeptFree <= kNodeIdLimit);
         });
     }
-    // The engine looks our names up in its string pool right after this: a damaged bucket is logged first.
-    if (actionProject && Actions::Count() > 0) StringPoolWatch::Check(a_path);
     const auto forwardStart = ProfileClock::now();
     auto* result = _origSymbol(a_master, a_graphs, a_path, a_character, a_ev, a_var);
     const double forwardMs = ElapsedMs(forwardStart);
@@ -2530,7 +2528,9 @@ void Install() {
         return;
     }
     _origSymbol = reinterpret_cast<SymbolHookFn>(tr.write_call<5>(symbolSite, SymbolHook));
+    HookWatch::Note("GraphInjector SymbolHook", symbolSite, 5);
     _origLoadClips = reinterpret_cast<LoadClipsFn>(tr.write_call<5>(site, LoadClipsHook));
+    HookWatch::Note("GraphInjector LoadClipsHook", site, 5);
     logger::info("[Inject] hooks installed (CreateSymbolIdMap{}, LoadClips{})",
         symbolCheck.foreign ? ", chained after another plugin" : "",
         clipsCheck.foreign ? ", chained after another plugin" : "");

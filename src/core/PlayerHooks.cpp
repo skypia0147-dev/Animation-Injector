@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/FullBodyEntry.h"
+#include "core/HookWatch.h"
 #include "core/LocomotionDrive.h"
 #include "core/PairEntry.h"
 #include "core/PlayerHooks.h"
@@ -107,7 +108,9 @@ void Install() {
     REL::Relocation<std::uintptr_t> pc3{RE::VTABLE_PlayerCharacter[3]};
     REL::Relocation<std::uintptr_t> npc3{RE::VTABLE_Character[3]};
     Notify<RE::PlayerCharacter>::func = pc3.write_vfunc(0x1, Notify<RE::PlayerCharacter>::thunk);
+    HookWatch::NoteSlot("PlayerHooks Notify<PlayerCharacter>", pc3, 0x1);
     Notify<RE::Character>::func = npc3.write_vfunc(0x1, Notify<RE::Character>::thunk);
+    HookWatch::NoteSlot("PlayerHooks Notify<Character>", npc3, 0x1);
     logger::info("[Actor] hooks installed (NotifyAnimationGraph) for PlayerCharacter + Character");
 }
 

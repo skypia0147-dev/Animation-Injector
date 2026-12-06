@@ -100,6 +100,10 @@ void ResetOnLoad();
 // Thread-safe snapshots. Hooks must never retain a pointer to ActionRunner.
 [[nodiscard]] Status ReadStatus();
 [[nodiscard]] bool TryGetTicket(RE::ActorHandle a_actor, Ticket& a_ticket);
+// Main thread, before the push: a ragdoll function of the pair (a registered event's or a clip time's) pushes
+// `a_actor`. When that is the playing pair's target, the pair let it go, as its clip's 2_KillActor does: no
+// participant loss, the initiator plays its clip to the end (PairedCleanup::StopsPlaying).
+void NoteReleasedByPair(RE::ActorHandle a_actor);
 [[nodiscard]] bool TryGetParticipant(const RE::hkbContext& a_context, RE::ActorHandle& a_actor, Ticket& a_ticket);
 
 // Called from existing hooks with the real engine context. Arguments are borrowed

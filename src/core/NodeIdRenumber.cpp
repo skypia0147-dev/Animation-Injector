@@ -1,6 +1,8 @@
 #include "PCH.h"
 #include "core/NodeIdRenumber.h"
+#include "core/HookWatch.h"
 
+#include "core/CallSite.h"
 #include "core/GraphInjector.h"
 #include "core/NodeFactory.h"
 
@@ -210,25 +212,21 @@ struct LoadNumberingSE {
     static inline REL::Relocation<decltype(thunk)> func;
 };
 
-// A call site still calls the expected function (another plugin hooking it, or another runtime, would differ).
-bool CallsTarget(std::uintptr_t a_site, std::uintptr_t a_target) {
-    const auto* code = reinterpret_cast<const std::uint8_t*>(a_site);
-    if (code[0] != 0xE8) return false;
-    std::int32_t rel = 0;
-    std::memcpy(&rel, code + 1, sizeof(rel));
-    return a_site + 5 + static_cast<std::intptr_t>(rel) == a_target;
-}
+// The call at its place, or another plugin's hook of it (ours goes in front and calls it).
 template<class Hook>
-bool HookSite(REL::RelocationID a_caller, std::ptrdiff_t a_offset, REL::RelocationID a_target, const char* a_label) {
-    const auto site = a_caller.address() + a_offset;
+bool HookSite(REL::RelocationID a_caller, CallSite::Place a_place, REL::RelocationID a_target, const char* a_label) {
+    const auto caller = a_caller.address();
     const auto target = a_target.address();
-    if (!CallsTarget(site, target)) {
-        logger::warn(
-            "[NodeIdRenumber] {} numbering call not found at its place; that path stays the engine's", a_label);
+    const auto sites =
+        CallSite::Locate({&a_place, 1}, target, [&] { return CallSite::CallsIn(caller, target); }, a_label);
+    if (sites.size() != 1) {
+        logger::warn("[NodeIdRenumber] {} numbering call not found (calls={}); that path stays the engine's", a_label,
+            sites.size());
         return false;
     }
     auto& trampoline = SKSE::GetTrampoline();
-    Hook::func = trampoline.write_call<5>(site, Hook::thunk);
+    Hook::func = trampoline.write_call<5>(sites[0].address, Hook::thunk);
+    HookWatch::Note("NodeIdRenumber Hook", sites[0].address, 5);
     return true;
 }
 
@@ -240,10 +238,12 @@ void Install(bool a_renumber) {
         logger::info("[NodeIdRenumber] not installed: the engine addresses are known for SE and AE only");
         return;
     }
-    const bool link = HookSite<LinkNumbering>(kLinkCaller, kLinkCallOffset, kLinkNumber, "link");
+    const CallSite::Place linkPlace{57921, 58502, kLinkCallOffset, kLinkCallOffset};
+    const CallSite::Place loadPlace{63027, 63845, kLoadCallOffsetSE, kLoadCallOffsetAE};
+    const bool link = HookSite<LinkNumbering>(kLinkCaller, linkPlace, kLinkNumber, "NodeIdRenumber link");
     const bool load = REL::Module::IsAE()
-                          ? HookSite<LoadNumberingAE>(kLoadCaller, kLoadCallOffsetAE, kLoadNumber, "load")
-                          : HookSite<LoadNumberingSE>(kLoadCaller, kLoadCallOffsetSE, kLoadNumber, "load");
+                          ? HookSite<LoadNumberingAE>(kLoadCaller, loadPlace, kLoadNumber, "NodeIdRenumber load")
+                          : HookSite<LoadNumberingSE>(kLoadCaller, loadPlace, kLoadNumber, "NodeIdRenumber load");
     g_installed = link || load;
     g_loadInstalled = load;
     logger::info("[NodeIdRenumber] installed link={} load={} renumber={}", link, load, a_renumber);

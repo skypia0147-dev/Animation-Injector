@@ -51,6 +51,7 @@
 #include "runtime/AnnotationCommands.h"
 #include "runtime/PayloadCommands.h"
 #include "core/StartupRecord.h"
+#include "core/HookWatch.h"
 #include <spdlog/sinks/basic_file_sink.h>
 
 // Runtime behavior injection, XML declarations and actor action lifecycles.
@@ -143,6 +144,12 @@ void ReportStall(std::size_t jobs) {
 void AnnounceEventsNextFrame() {
     if (auto* tasks = SKSE::GetTaskInterface()) tasks->AddTask([] { AnimationInjector::EventRegistry::Announce(); });
 }
+// Every plugin has installed its hooks by the first game's first frame: which of ours another plugin rewrote since
+// (core/HookWatch.h). Once per launch.
+void CheckHooksNextFrame() {
+    if (auto* tasks = SKSE::GetTaskInterface())
+        tasks->AddTask([] { AnimationInjector::HookWatch::Check("first game load"); });
+}
 }
 
 namespace {
@@ -202,6 +209,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
         switch (msg->type) {
         case SKSE::MessagingInterface::kPostLoad:
             StartupRecord::Mark("all-plugins-loaded");
+            HookWatch::LogPlugins();  // a report's load order, crash or not
             // Slots other plugins check at their own load stay theirs until every plugin has loaded
             // (core/ClipHooks.h); no graph activates before the game data is loaded.
             ClipHooks::InstallActivation();
@@ -268,6 +276,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
             if (const auto restored = ActorImmunity::PostLoad())
                 logger::info("[Immunity] {} leases held when the save was written were undone", restored);
             AnnounceEventsNextFrame();
+            CheckHooksNextFrame();
             break;
         case SKSE::MessagingInterface::kNewGame:
             EndSession();
@@ -281,6 +290,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
             LoadingMenu::Show();
             Actions::OnGameLoad();
             AnnounceEventsNextFrame();
+            CheckHooksNextFrame();
             break;
         default: break;
         }

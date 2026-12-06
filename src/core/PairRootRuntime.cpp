@@ -2,6 +2,8 @@
 #include "core/PairRootRuntime.h"
 #include "core/PairRootHandoff.h"
 #include "core/CameraYaw.h"
+#include "core/CallSite.h"
+#include "core/HookWatch.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/Carry.h"
 #include "runtime/PairFeatures.h"
@@ -147,63 +149,72 @@ void InstallNativePostPhysicsProbe(int route) {
     }
     constexpr std::array<std::uint64_t, 8> callerIDs{59455, 59846, 37996, 63563, 63566, 63568, 63572, 63589};
     constexpr std::array<std::uint64_t, 8> targetIDs{58293, 58289, 63605, 63856, 63856, 63856, 63856, 63856};
+    // The call's offset in its caller (AE 1.6.1170, the running game): found there, a call another plugin hooked
+    // first stays in and ours calls it.
+    constexpr std::array<std::ptrdiff_t, 8> callOffsets{-1, -1, -1, 0x285, 0x71, 0x382, 0x2F, 0xC1};
     REL::Relocation<std::uintptr_t> caller{REL::ID(callerIDs[route])}, target{REL::ID(targetIDs[route])};
-    const auto start = caller.address();
-    DWORD64 imageBase = 0;
-    const auto* entry = ::RtlLookupFunctionEntry(start, &imageBase, nullptr);
-    const auto& text = REL::Module::get().segment(REL::Segment::textx);
-    if (!entry || imageBase + entry->BeginAddress != start) {
-        logger::warn("[PairNative] skipped: no exact unwind entry");
-        return;
-    }
-    // x64 shrink-wrapped prologues split this function into chained unwind
-    // entries. Extend only through contiguous entries with the same chain root.
-    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(imageBase);
-    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(imageBase + dos->e_lfanew);
-    const auto imageSize = nt->OptionalHeader.SizeOfImage;
-    auto sameRoot = [&](const RUNTIME_FUNCTION* candidate) {
-        RUNTIME_FUNCTION current = *candidate;
-        for (int depth = 0; depth < 32; ++depth) {
-            if (current.BeginAddress == entry->BeginAddress) return true;
-            const auto offset = current.UnwindData;
-            if (offset > imageSize || imageSize - offset < 4) return false;
-            const auto* info = reinterpret_cast<const std::uint8_t*>(imageBase + offset);
-            if ((info[0] & 7) != 1 || !(info[0] & 0x20)) return false;
-            const std::size_t chainedOffset = 4 + ((static_cast<std::size_t>(info[2]) + 1) & ~std::size_t(1)) * 2;
-            if (chainedOffset + sizeof(current) > imageSize - offset) return false;
-            std::memcpy(&current, info + chainedOffset, sizeof(current));
+    // Without the known place: the one call to target in the caller, found by what it calls.
+    const auto search = [&]() -> std::vector<std::uintptr_t> {
+        const auto start = caller.address();
+        DWORD64 imageBase = 0;
+        const auto* entry = ::RtlLookupFunctionEntry(start, &imageBase, nullptr);
+        const auto& text = REL::Module::get().segment(REL::Segment::textx);
+        if (!entry || imageBase + entry->BeginAddress != start) {
+            logger::warn("[PairNative] skipped: no exact unwind entry");
+            return {};
         }
-        return false;
+        // x64 shrink-wrapped prologues split this function into chained unwind
+        // entries. Extend only through contiguous entries with the same chain root.
+        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(imageBase);
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(imageBase + dos->e_lfanew);
+        const auto imageSize = nt->OptionalHeader.SizeOfImage;
+        auto sameRoot = [&](const RUNTIME_FUNCTION* candidate) {
+            RUNTIME_FUNCTION current = *candidate;
+            for (int depth = 0; depth < 32; ++depth) {
+                if (current.BeginAddress == entry->BeginAddress) return true;
+                const auto offset = current.UnwindData;
+                if (offset > imageSize || imageSize - offset < 4) return false;
+                const auto* info = reinterpret_cast<const std::uint8_t*>(imageBase + offset);
+                if ((info[0] & 7) != 1 || !(info[0] & 0x20)) return false;
+                const std::size_t chainedOffset = 4 + ((static_cast<std::size_t>(info[2]) + 1) & ~std::size_t(1)) * 2;
+                if (chainedOffset + sizeof(current) > imageSize - offset) return false;
+                std::memcpy(&current, info + chainedOffset, sizeof(current));
+            }
+            return false;
+        };
+        auto end = imageBase + entry->EndAddress;
+        for (int fragments = 0; fragments < 32; ++fragments) {
+            DWORD64 nextBase = 0;
+            const auto* next = ::RtlLookupFunctionEntry(end, &nextBase, nullptr);
+            if (!next || nextBase != imageBase || imageBase + next->BeginAddress != end || !sameRoot(next)) break;
+            const auto nextEnd = imageBase + next->EndAddress;
+            if (nextEnd <= end || nextEnd - start > 0x10000) return {};
+            end = nextEnd;
+        }
+        if (start < text.address() || end > text.address() + text.size() || end <= start || end - start > 0x10000)
+            return {};
+        std::vector<std::uintptr_t> found;
+        for (auto at = start; at < end;) {
+            hde64s ins{};
+            const auto n = hde64_disasm(reinterpret_cast<const void*>(at), &ins);
+            if (!n || (ins.flags & F_ERROR) || at + n > end) {
+                logger::warn("[PairNative] skipped: decode failed");
+                return {};
+            }
+            if (n == 5 && ins.opcode == 0xE8 && at + n + static_cast<std::int32_t>(ins.imm.imm32) == target.address())
+                found.push_back(at);
+            at += n;
+        }
+        return found;
     };
-    auto end = imageBase + entry->EndAddress;
-    for (int fragments = 0; fragments < 32; ++fragments) {
-        DWORD64 nextBase = 0;
-        const auto* next = ::RtlLookupFunctionEntry(end, &nextBase, nullptr);
-        if (!next || nextBase != imageBase || imageBase + next->BeginAddress != end || !sameRoot(next)) break;
-        const auto nextEnd = imageBase + next->EndAddress;
-        if (nextEnd <= end || nextEnd - start > 0x10000) return;
-        end = nextEnd;
-    }
-    if (start < text.address() || end > text.address() + text.size() || end <= start || end - start > 0x10000) return;
-    std::uintptr_t site = 0;
-    unsigned count = 0;
-    for (auto at = start; at < end;) {
-        hde64s ins{};
-        const auto n = hde64_disasm(reinterpret_cast<const void*>(at), &ins);
-        if (!n || (ins.flags & F_ERROR) || at + n > end) {
-            logger::warn("[PairNative] skipped: decode failed");
-            return;
-        }
-        if (n == 5 && ins.opcode == 0xE8 && at + n + static_cast<std::int32_t>(ins.imm.imm32) == target.address()) {
-            site = at;
-            ++count;
-        }
-        at += n;
-    }
-    if (count != 1) {
-        logger::warn("[PairNative] skipped: expected one native call, found {}", count);
+    const CallSite::Place place{0, callerIDs[route], -1, callOffsets[route]};
+    const auto label = fmt::format("PairNative route {}", route);
+    const auto sites = CallSite::Locate({&place, 1}, target.address(), search, label.c_str());
+    if (sites.size() != 1) {
+        logger::warn("[PairNative] skipped: expected one native call, found {}", sites.size());
         return;
     }
+    const auto site = sites[0].address;
     if (route == 3)
         ScenePoseCopy<3>::original = SKSE::GetTrampoline().write_call<5>(site, ScenePoseCopy<3>::thunk);
     else if (route == 4)
@@ -214,6 +225,7 @@ void InstallNativePostPhysicsProbe(int route) {
         ScenePoseCopy<6>::original = SKSE::GetTrampoline().write_call<5>(site, ScenePoseCopy<6>::thunk);
     else if (route == 7)
         ScenePoseCopy<7>::original = SKSE::GetTrampoline().write_call<5>(site, ScenePoseCopy<7>::thunk);
+    HookWatch::Note(label, site, 5);
 
     nativeSites[route].address = site;
     std::memcpy(nativeSites[route].installed.data(), reinterpret_cast<const void*>(site), 5);

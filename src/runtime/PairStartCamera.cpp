@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/PairStartCamera.h"
+#include "core/HookWatch.h"
 #include "runtime/PairAlignmentMath.h"
 #include "runtime/PairStartControl.h"
 #include <mutex>
@@ -126,6 +127,7 @@ void Install() {
     if (installed) return;
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_ThirdPersonState[0]};
     Hook::original = table.write_vfunc(REL::Module::IsVR() ? 0xE : 0xD, Hook::Thunk);
+    HookWatch::NoteSlot("PairStartCamera Hook", table, REL::Module::IsVR() ? 0xE : 0xD);
     installed = true;
     logger::info("[PairStartCamera] owned-start-only guard installed next={:X}", Hook::original.address());
 }

@@ -162,19 +162,6 @@ bool ParseAt(const char* text, float& time, bool& relativeToEnd) {
     time = std::strtof(t, nullptr);
     return true;
 }
-std::vector<std::string> Split(const std::string& text) {
-    std::vector<std::string> out;
-    std::string current;
-    for (char c : text) {
-        if (c == ',') {
-            if (!current.empty()) out.push_back(current);
-            current.clear();
-        } else if (c != ' ')
-            current.push_back(c);
-    }
-    if (!current.empty()) out.push_back(current);
-    return out;
-}
 // vanilla:Attack → the native event name substrings its cancel window inherits. The character graph's jumps are
 // JumpStandingStart and JumpDirectionalStart (0_master, 11-01): "jumpStart" matched neither.
 // A seconds time read as a clock time or an event: Recovery, QTE, Cost, CarryRelease.

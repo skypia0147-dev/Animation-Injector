@@ -65,10 +65,6 @@ int main() {
         for (std::size_t i = 0; i < LadderNames::kSets.size(); ++i)
             Check(ParseLadderSet(LadderSetName(static_cast<LadderSet>(i))) == static_cast<LadderSet>(i),
                 "every set name round-trips");
-        for (std::size_t i = 0; i < LadderNames::kDirections.size(); ++i)
-            Check(ParseLadderDirection(LadderDirectionName(static_cast<LadderDirection>(i))) ==
-                      static_cast<LadderDirection>(i),
-                "every direction name round-trips");
         Check(LadderBlenderName(LadderSet::kBlock2HM, LadderDirection::kLeft) == "2HM_LeftBlend" &&
                   LadderBlenderName(LadderSet::kBlockSneak, LadderDirection::kBackward) == "Sneak_BackwardBlend" &&
                   LadderBlenderName(LadderSet::kBlock2HW, LadderDirection::kRight) == "2HW_RightBlend" &&
@@ -193,7 +189,8 @@ int main() {
                 "under the action the axis stays while SpeedSampled falls");
             Check(Near(LadderHold::Step(339.0f, 0.0f, true, false, true, dt, timer), 339.0f), "even at Speed 0");
             float axis = 339.0f;
-            for (float s = 36.7f; s < 339.0f; s += 13.6f) axis = LadderHold::Step(axis, s, false, true, false, dt, timer);
+            for (float s = 36.7f; s < 339.0f; s += 13.6f)
+                axis = LadderHold::Step(axis, s, false, true, false, dt, timer);
             Check(Near(axis, 339.0f) && timer > 0.0f, "the climb back keeps the run");
             axis = LadderHold::Step(axis, 339.1f, false, true, false, dt, timer);
             Check(Near(axis, 339.1f) && timer == 0.0f, "caught up: SpeedSampled again, nothing pending");
@@ -205,7 +202,8 @@ int main() {
                 axis = LadderHold::Step(axis, 236.0f, false, true, false, dt, timer);
                 ++frames;
             }
-            Check(Near(axis, 236.0f) && frames > 60 && frames < 120, "a slower run: held 0.6 s, then down in about 0.4 s");
+            Check(Near(axis, 236.0f) && frames > 60 && frames < 120,
+                "a slower run: held 0.6 s, then down in about 0.4 s");
             // Let go walking (not running): comes down at once, eased.
             LadderHold::Step(339.0f, 100.0f, true, true, false, dt, timer);
             axis = LadderHold::Step(339.0f, 90.0f, false, false, false, dt, timer);
@@ -217,7 +215,8 @@ int main() {
             // the stop's cross-fade while SpeedSampled falls, and is SpeedSampled again at the first move.
             LadderHold::Step(325.5f, 0.0f, true, false, true, dt, timer);
             axis = 325.5f;
-            for (int i = 0; i < 200; ++i) axis = LadderHold::Step(axis, 325.5f * (1.0f - i / 200.0f), false, false, true, dt, timer);
+            for (int i = 0; i < 200; ++i)
+                axis = LadderHold::Step(axis, 325.5f * (1.0f - i / 200.0f), false, false, true, dt, timer);
             Check(Near(axis, 325.5f) && timer < 0.0f, "standing after it: the axis stays for 2 s");
             axis = LadderHold::Step(axis, 12.0f, false, false, false, dt, timer);
             Check(Near(axis, 12.0f) && timer == 0.0f, "moving again: SpeedSampled at once");

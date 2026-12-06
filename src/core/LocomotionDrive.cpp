@@ -1,4 +1,5 @@
 #include "core/LocomotionDrive.h"
+#include "core/HookWatch.h"
 #include "core/BlenderLayout.h"
 #include "core/ClipHooks.h"
 #include "core/NodeFactory.h"
@@ -289,8 +290,8 @@ struct NameHash {
 };
 using NameSet = std::unordered_set<std::string, NameHash, std::equal_to<>>;
 std::mutex g_ladderClipLock;
-NameSet g_ladderClipNames;                                    // g_ladderClipLock, graph pass
-std::atomic<std::shared_ptr<const NameSet>> g_ladderClips;     // published copy, read by the clip hook
+NameSet g_ladderClipNames;                                  // g_ladderClipLock, graph pass
+std::atomic<std::shared_ptr<const NameSet>> g_ladderClips;  // published copy, read by the clip hook
 std::atomic<float> g_playerLadderStep{1.0f};
 
 // A graph was bound (RebindDirection / BindSwitch): until then no actor has a graph to step.
@@ -350,17 +351,18 @@ struct UpdateAnimation {
             if (graph->GetGraphVariableInt(offName, off) && off != (enabled ? 0 : 1))
                 graph->SetGraphVariableInt(offName, enabled ? 0 : 1);
             float axisNow = 0.0f, sampledNow = 0.0f;
-            if (graph->GetGraphVariableFloat(ladderName, axisNow) && graph->GetGraphVariableFloat(sampled, sampledNow)) {
+            if (graph->GetGraphVariableFloat(ladderName, axisNow) &&
+                graph->GetGraphVariableFloat(sampled, sampledNow)) {
                 if (!ladderRead) {
                     ladderRead = true;
                     float ignored = 0.0f;
                     kept = enabled && LowerMotion::HeldSpeed(actor->GetFormID(), ignored);
                     const auto* state = actor->AsActorState();
                     const bool speedRead = actor->GetGraphVariableFloat(speedName, actorSpeed);
-                    runningMoving = state && (state->actorState1.running || state->IsSprinting()) && speedRead &&
-                                    actorSpeed > 0.0f;
-                    standing = speedRead && actorSpeed <= 0.0f && actor->IsPlayerRef() &&
-                               !InputSink::Get()->AnyMoveInput();
+                    runningMoving =
+                        state && (state->actorState1.running || state->IsSprinting()) && speedRead && actorSpeed > 0.0f;
+                    standing =
+                        speedRead && actorSpeed <= 0.0f && actor->IsPlayerRef() && !InputSink::Get()->AnyMoveInput();
                 }
                 float timer = 0.0f;
                 graph->GetGraphVariableFloat(ladderHoldName, timer);
@@ -376,7 +378,8 @@ struct UpdateAnimation {
                         step = next > 1.0f ? std::clamp(actorSpeed / next, 0.0f, 1.0f) : 0.0f;
                     const float before = g_playerLadderStep.exchange(step, std::memory_order_relaxed);
                     if ((before < 1.0f) != (step < 1.0f))
-                        logger::debug("[Locomotion] player stopping after a lower action: ladder clips {} (Speed {:.0f}, axis {:.0f})",
+                        logger::debug(
+                            "[Locomotion] player stopping after a lower action: ladder clips {} (Speed {:.0f}, axis {:.0f})",
                             step < 1.0f ? "slow down" : "play on", actorSpeed, next);
                 }
             }
@@ -554,7 +557,9 @@ void Install() {
     REL::Relocation<std::uintptr_t> character{RE::VTABLE_Character[0]};
     REL::Relocation<std::uintptr_t> player{RE::VTABLE_PlayerCharacter[0]};
     UpdateAnimation::func = character.write_vfunc(0xAD, UpdateAnimation::thunk);
+    HookWatch::NoteSlot("LocomotionDrive UpdateAnimation", character, 0xAD);
     PlayerUpdateAnimation::func = player.write_vfunc(0x7D, PlayerUpdateAnimation::thunk);
+    HookWatch::NoteSlot("LocomotionDrive PlayerUpdateAnimation", player, 0x7D);
     logger::info("[Locomotion] per-actor hook installed (Character::Update, PlayerCharacter::UpdateAnimation)");
 }
 

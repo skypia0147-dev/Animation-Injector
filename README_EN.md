@@ -1,6 +1,6 @@
 # Animation Injector
 
-**Version 1.1.6** · [한국어](README.md)
+**Version 1.1.7** · [한국어](README.md)
 
 Adding a new animation usually means patching the behavior graph with a tool such as Nemesis or Pandora. Animation Injector is an SKSE framework that skips that step.
 
@@ -98,6 +98,8 @@ The main entries of `SKSE/Plugins/AnimationInjector.ini`. See the INI's notes fo
 3. Send `Documents\My Games\Skyrim Special Edition\SKSE\AnimationInjector.log` (`AnimationInjector.previous.log` for the run before). For a crash, also send your crash logger's log. Say which action mods you use and which action you did last.
 
 If the game closes before the main menu with no crash log, launch it once more and send `AnimationInjector.log`. The second launch writes `[Startup]` lines saying where the first one stopped and what Windows recorded about it (the faulting module and exception code).
+
+The same log always lists the SKSE plugins installed with it and their versions (`[Plugins]`), and, once the first save has loaded, each of our hooks another mod has layered over and that mod's name (`[HookWatch]`). A problem that shows up only alongside another mod is checked against this.
 
 ## Credits
 

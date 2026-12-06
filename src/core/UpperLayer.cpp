@@ -1,4 +1,5 @@
 #include "core/UpperLayer.h"
+#include "core/HookWatch.h"
 #include "core/AnimationLimit.h"
 #include "core/BlenderLayout.h"
 #include "core/NodeFactory.h"
@@ -827,6 +828,7 @@ void OnClipActivated(const RE::hkbClipGenerator* clip, const RE::hkaAnimation* a
 void Install() {
     REL::Relocation<std::uintptr_t> blender{RE::VTABLE_hkbBlenderGenerator[0]};
     BlenderGenerate::original = blender.write_vfunc(0x17, BlenderGenerate::thunk);
+    HookWatch::NoteSlot("UpperLayer BlenderGenerate", blender, 0x17);
     logger::info("[UpperLayer] generate hooks installed (stabilizer)");
 }
 

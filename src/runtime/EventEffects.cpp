@@ -457,7 +457,9 @@ void RunOn(const EventFunctionSpec& f, const Context& context, RE::Actor* actor,
         if (actor->IsDead() || actor->IsOnMount() || !actor->Is3DLoaded()) break;
         if (auto* process = actor->GetActorRuntimeData().currentProcess) {
             // A pair holds its actors out of physics: this role leaves it first, and the pair's end then
-            // reconciles its flags and watches its get-up (no-op outside a pair).
+            // reconciles its flags and watches its get-up (no-op outside a pair). A target the pair pushes is let
+            // go, not lost: the initiator plays on (no-op outside a pair and for the initiator).
+            PairedSession::NoteReleasedByPair(handle);
             PairFeatures::ReleasePhysics(handle);
             const auto at = actor->GetPosition();
             const auto point = RagdollPush::PushPoint(f.direction, at.x, at.y, at.z, actor->GetAngleZ());

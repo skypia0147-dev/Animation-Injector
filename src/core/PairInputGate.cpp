@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/PairInputGate.h"
+#include "core/HookWatch.h"
 #include "runtime/PairFeatures.h"
 #include <RE/F/FixedStrings.h>
 
@@ -48,6 +49,7 @@ void InstallMotion() {
     // Replace the whole instruction, including its unused trailing byte.
     REL::safe_fill(site, 0x90, 7);
     SKSE::GetTrampoline().write_call<6>(site, QueryMotionSync);
+    HookWatch::Note("PairInputGate QueryMotionSync", site, 6);
     motionInstalled = true;
     logger::info("[PairMoveMotion] accepted-exit-only native movement gate installed; sync scene unchanged");
 }
@@ -83,6 +85,7 @@ void Install() {
         return;
     }
     original = reinterpret_cast<Query>(SKSE::GetTrampoline().write_call<5>(site, QuerySync));
+    HookWatch::Note("PairInputGate QuerySync", site, 5);
     logger::info("[PairMoveInput] accepted-exit-only sync input gate installed; prior chain retained");
 }
 }

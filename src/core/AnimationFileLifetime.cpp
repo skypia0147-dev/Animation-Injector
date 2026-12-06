@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/AnimationFileLifetime.h"
+#include "core/HookWatch.h"
 
 namespace AnimationInjector::AnimationFileLifetime {
 namespace {
@@ -50,8 +51,11 @@ void Install() {
     REL::Relocation<std::uintptr_t> sync{RE::VTABLE_BSSynchronizedClipGenerator[0]};
     REL::Relocation<std::uintptr_t> manager{RE::VTABLE_AnimationFileManagerSingleton[0]};
     ClipDeactivate::original = clip.write_vfunc(7, ClipDeactivate::thunk);
+    HookWatch::NoteSlot("AnimationFileLifetime ClipDeactivate", clip, 7);
     SyncDeactivate::original = sync.write_vfunc(7, SyncDeactivate::thunk);
+    HookWatch::NoteSlot("AnimationFileLifetime SyncDeactivate", sync, 7);
     FileUnload::original = manager.write_vfunc(3, FileUnload::thunk);
+    HookWatch::NoteSlot("AnimationFileLifetime FileUnload", manager, 3);
     installed = true;
     logger::info(
         "[AnimationFileLifetime] global ordinary/paired release ownership installed; OAR optional, no polling");

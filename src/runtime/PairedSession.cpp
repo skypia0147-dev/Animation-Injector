@@ -60,7 +60,9 @@ RE::BSFixedString lossExitEvent;
 float lossBlend = -1.0f;
 bool lossBlendRequested = false;
 // The target's own clip killed it (2_KillActor): no participant loss, the initiator plays on (PairedCleanup).
-bool targetKilledByClip = false;
+// The pair itself let its target go: its clip killed it (2_KillActor) or a ragdoll function of the pair pushed it
+// (EventEffects kRagdoll on the receiver). The initiator then plays its clip to the end.
+bool targetReleasedByClip = false;
 bool killPlayOnLogged = false;
 float nextPlacementTrace = 0;
 PairedCleanup::Handoff handoff;
@@ -407,7 +409,7 @@ bool Submit(const Request& a_request, Ticket& a_ticket) {
         request = a_request;
         handoff = {};
         featuresReleased = false;
-        targetKilledByClip = killPlayOnLogged = false;
+        targetReleasedByClip = killPlayOnLogged = false;
         lossBlend = Actions::Spec(a_request.actionIndex).paired.lossBlend;
         lossExitEvent = lossBlend > 0.0f
                             ? RE::BSFixedString(Actions::Spec(a_request.actionIndex).paired.lossExitEvent.c_str())
@@ -576,12 +578,19 @@ void ObserveSyncDeactivate(Ticket a_ticket, RE::ActorHandle a_actor, const RE::h
     CaptureClock(o, a_generator);
     Push(o);
 }
+void NoteReleasedByPair(RE::ActorHandle a_actor) {
+    std::lock_guard lock(mutex);
+    if (status.phase != Phase::kPlaying || Participant(a_actor) != 1 || targetReleasedByClip) return;
+    targetReleasedByClip = true;
+    logger::debug("[PairKill] #{} the pair's ragdoll function pushes its target at {:.3f}s", status.ticket.request,
+        status.phaseElapsed);
+}
 void ObserveEvent(Ticket a_ticket, RE::ActorHandle a_actor, const RE::BSFixedString& a_event) {
     std::lock_guard lock(mutex);
     if (!(a_ticket == status.ticket) || status.phase == Phase::kIdle) return;
     if (Participant(a_actor) == 0 && !recoveryEvent.empty() && a_event == recoveryEvent)
         movementRecovery.ObserveEvent();
-    if (Participant(a_actor) == 1 && a_event == KillActor()) targetKilledByClip = true;
+    if (Participant(a_actor) == 1 && a_event == KillActor()) targetReleasedByClip = true;
     const bool ending = (!recoveryExitEvent.empty() && a_event == recoveryExitEvent) ||
                         (!customEndEvent.empty() && a_event == customEndEvent) || a_event == Stop() ||
                         a_event == End() || a_event == NpcStop() || a_event == NpcEnd() || a_event == TargetEnd();
@@ -708,7 +717,7 @@ void ResetOnLoad() {
     nextPlacementTrace = 0;
     handoff = {};
     featuresReleased = false;
-    targetKilledByClip = killPlayOnLogged = false;
+    targetReleasedByClip = killPlayOnLogged = false;
     lossBlend = -1.0f;
     lossBlendRequested = false;
     lossExitEvent = RE::BSFixedString();
@@ -787,16 +796,17 @@ void Update(float a_gameDelta) {
     bool killed = false;
     {
         std::lock_guard lock(mutex);
-        killed = targetKilledByClip;
+        killed = targetReleasedByClip;
     }
     if (copy.phase == Phase::kPlaying) {
         if (PairedCleanup::StopsPlaying(selfLost, targetLost, killed))
             BeginStop(EndReason::kParticipantUnavailable);
         else if (targetLost.Any() && !killPlayOnLogged) {
-            // The target's own clip killed it, as a vanilla kill move's: the initiator plays its clip to the end.
+            // The pair let its target go (its clip killed it, as a vanilla kill move's, or a ragdoll function of the
+            // pair pushed it): the initiator plays its clip to the end.
             killPlayOnLogged = true;
             logger::info(
-                "[PairKill] #{} the target's clip killed it (2_KillActor) at {:.3f}s: the initiator plays on (target dead={} ragdoll={})",
+                "[PairKill] #{} the pair let its target go (2_KillActor or its ragdoll function) at {:.3f}s: the initiator plays on (target dead={} ragdoll={})",
                 copy.ticket.request, copy.phaseElapsed, targetLost.dead, targetLost.ragdoll);
         }
     } else if (copy.phase != Phase::kStopping && (selfLost.gone || selfLost.dead || targetLost.gone || targetLost.dead))

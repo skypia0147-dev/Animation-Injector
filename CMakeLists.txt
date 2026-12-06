@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 set(VCPKG_TARGET_TRIPLET "x64-windows-static" CACHE STRING "" FORCE)
-project(AnimationInjector VERSION 1.1.6)
+project(AnimationInjector VERSION 1.1.7)
 enable_language(RC)
 add_executable(AnimationInjectorFileLifetimeTests EXCLUDE_FROM_ALL tests/AnimationFileLifetime.cpp)
-target_include_directories(AnimationInjectorFileLifetimeTests PRIVATE tests/file_lifetime_stubs src)
+target_include_directories(AnimationInjectorFileLifetimeTests PRIVATE tests/file_lifetime_stubs tests/hook_watch_stub src)
 target_compile_features(AnimationInjectorFileLifetimeTests PRIVATE cxx_std_20)
 # Sparse per-actor runners (runtime/RunnerSet.h): ascending walks and lock-free reads while creating.
 add_executable(AnimationInjectorRunnerSetTests EXCLUDE_FROM_ALL tests/RunnerSet.cpp)
@@ -46,7 +46,7 @@ target_include_directories(AnimationInjectorAlignmentTests PRIVATE src)
 add_executable(AnimationInjectorStartControlTests EXCLUDE_FROM_ALL tests/PairStartControl.cpp src/runtime/PairStartControl.cpp)
 target_include_directories(AnimationInjectorStartControlTests PRIVATE tests/start_control_stubs src)
 add_executable(AnimationInjectorStartCameraTests EXCLUDE_FROM_ALL tests/PairStartCamera.cpp src/runtime/PairStartCamera.cpp)
-target_include_directories(AnimationInjectorStartCameraTests PRIVATE tests/start_camera_stubs src)
+target_include_directories(AnimationInjectorStartCameraTests PRIVATE tests/start_camera_stubs tests/hook_watch_stub src)
 
 # Standalone checks use no game runtime or additional test dependency.
 add_executable(AnimationInjectorCarryTests EXCLUDE_FROM_ALL tests/CarryOwnership.cpp tests/CarryPlacement.cpp tests/CarrySyncResolver.cpp src/core/CarrySyncResolver.cpp)
@@ -81,11 +81,11 @@ target_include_directories(AnimationInjectorExitBlendTests PRIVATE src)
 target_include_directories(AnimationInjectorDrivenTests PRIVATE src)
 
 add_executable(AnimationInjectorPreloadTests EXCLUDE_FROM_ALL tests/AnimationPreloader.cpp src/core/LoadingProgress.cpp)
-target_include_directories(AnimationInjectorPreloadTests PRIVATE tests/preload_stubs src)
+target_include_directories(AnimationInjectorPreloadTests PRIVATE tests/preload_stubs tests/hook_watch_stub src)
 add_executable(AnimationInjectorLoadingTests EXCLUDE_FROM_ALL tests/LoadingProgress.cpp)
 target_include_directories(AnimationInjectorLoadingTests PRIVATE src)
 add_executable(AnimationInjectorLoadObserverTests EXCLUDE_FROM_ALL tests/AnimationLoadObserver.cpp src/core/LoadingProgress.cpp)
-target_include_directories(AnimationInjectorLoadObserverTests PRIVATE tests/load_observer_stubs src)
+target_include_directories(AnimationInjectorLoadObserverTests PRIVATE tests/load_observer_stubs tests/hook_watch_stub src)
 
 add_executable(AnimationInjectorTemplateCloneTests EXCLUDE_FROM_ALL tests/TemplateNodeClone.cpp)
 target_include_directories(AnimationInjectorTemplateCloneTests PRIVATE src)
@@ -389,10 +389,6 @@ target_compile_features(AnimationInjectorMailboxTests PRIVATE cxx_std_20)
 
 add_executable(AnimationInjectorFlowLinkRoutesTests EXCLUDE_FROM_ALL tests/FlowLinkRoutes.cpp)
 target_include_directories(AnimationInjectorFlowLinkRoutesTests PRIVATE src)
-
-# The engine's string pool bucket of a name (core/StringPoolWatch.h).
-add_executable(AnimationInjectorStringPoolHashTests EXCLUDE_FROM_ALL tests/StringPoolHash.cpp)
-target_include_directories(AnimationInjectorStringPoolHashTests PRIVATE src)
 
 # Exercise the actual input dispatcher with menu and device event doubles.
 add_executable(AnimationInjectorInputTests EXCLUDE_FROM_ALL tests/InputSink.cpp src/runtime/InputSink.cpp src/runtime/PressKinds.cpp src/runtime/HeldKeys.cpp)

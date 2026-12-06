@@ -22,9 +22,6 @@ public:
     // False when there is none.
     bool MoveVector(float& x, float& y) const;
     bool AnyMoveInput() const;
-    // The left stick is tilted at all, and no movement key is held: the gamepad's walk, which keeps the running state
-    // and sets the Speed by the tilt (core/LocomotionDrive Step).
-    bool StickMoving() const;
     // The button events of the last batch to keep from the game (0.12.292): a press on a game control that started
     // one of our actions or that a transition took, and later that press's release. The ordered dispatch hook
     // (InputDispatchHook) drops them before PlayerControls, so the jump does not also happen.

@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/NativePairAlignment.h"
+#include "core/HookWatch.h"
 #include "core/HeadingWatch.h"
 #include "core/CameraYaw.h"
 #include "core/SynchronizedSceneView.h"
@@ -968,6 +969,7 @@ void InstallActivationHook() {
     // startingWorldFromModel/worldFromModelWithRootMotion. See SyncActivate.asm.
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_BGSSynchronizedAnimationInstance[0]};
     ActivationHook::original = table.write_vfunc(0x8, ActivationHook::Thunk);
+    HookWatch::NoteSlot("NativePairAlignment ActivationHook", table, 0x8);
     installed = true;
     logger::info("[NativePairAlign] native activation barrier installed next={:X}", ActivationHook::original.address());
 }

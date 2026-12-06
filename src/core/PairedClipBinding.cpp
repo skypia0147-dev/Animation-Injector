@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/PairedClipBinding.h"
+#include "core/HookWatch.h"
 #include "core/NodeFactory.h"
 #include "core/SynchronizedSceneView.h"
 #include "runtime/ActionRegistry.h"
@@ -99,6 +100,7 @@ void Install() {
     if (installed) return;
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_BSSynchronizedClipGenerator[0]};
     ActivateHook::original = table.write_vfunc(0x4, ActivateHook::Thunk);
+    HookWatch::NoteSlot("PairedClipBinding ActivateHook", table, 0x4);
     installed = true;
     logger::info("[PairClipBinding] project-local base binding hook installed");
 }

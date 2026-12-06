@@ -32,4 +32,22 @@ int main() {
     Check(Classify(base, base - 1) == Shape::kNotCall, "site before the function rejected");
     Check(Classify(base, base + 0x10001) == Shape::kNotCall, "site far past the function rejected");
     std::cout << "CallSite: 1 call accepted, 5 non-call sites rejected\n";
+
+    // A known place: the engine call, another plugin's hook of it (accepted, chained), or not this call.
+    constexpr std::uintptr_t engine = 0x1000, other = 0x2000;
+    Check(Judge(true, true, engine, engine) == Fit::kEngine, "engine call at its place");
+    Check(Judge(true, false, 0x7FFF0000, engine) == Fit::kForeign, "another plugin's hook at the place accepted");
+    Check(Judge(true, true, other, engine) == Fit::kNone, "a call to another engine function is another build");
+    Check(Judge(false, true, engine, engine) == Fit::kNone, "no whole call at the place");
+
+    // Known places are all taken or none; searched calls are added once.
+    using Known = std::vector<std::pair<std::uintptr_t, Fit>>;
+    const auto hooked = Choose(Known{{10, Fit::kEngine}, {20, Fit::kForeign}}, {10});
+    Check(hooked == std::vector<std::uintptr_t>{10, 20}, "a hooked known place kept, a searched duplicate dropped");
+    const auto moved = Choose(Known{{10, Fit::kEngine}, {20, Fit::kNone}}, {30});
+    Check(moved == std::vector<std::uintptr_t>{30}, "one misfit known place: only the searched calls");
+    const auto extra = Choose(Known{{10, Fit::kForeign}}, {40});
+    Check(extra == std::vector<std::uintptr_t>{10, 40}, "a searched call not at a known place added");
+    Check(Choose({}, {}).empty(), "nothing known, nothing found");
+    std::cout << "CallSite: 4 place judgements, 4 choices\n";
 }

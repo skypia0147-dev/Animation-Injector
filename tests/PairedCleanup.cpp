@@ -40,6 +40,8 @@ constexpr AnimationInjector::PairedCleanup::Lost here{}, dead{false, true, false
 static_assert(!StopsPlaying(here, here, false) && !StopsPlaying(here, here, true));
 static_assert(StopsPlaying(here, dead, false) && StopsPlaying(here, ragdolled, false));
 static_assert(!StopsPlaying(here, dead, true) && !StopsPlaying(here, corpse, true));
+// A target the pair's own ragdoll function threw (alive, ragdolled) is let go as well: the initiator plays on.
+static_assert(!StopsPlaying(here, ragdolled, true));
 // Its 3D gone, or the initiator lost, stops it whatever killed the target.
 static_assert(StopsPlaying(here, gone, true) && StopsPlaying(dead, dead, true) &&
               StopsPlaying(ragdolled, corpse, true) && StopsPlaying(gone, here, false));

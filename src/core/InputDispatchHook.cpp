@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/InputDispatchHook.h"
+#include "core/HookWatch.h"
 #include "runtime/InputSink.h"
 #include "core/GameInputReplay.h"
 #include "runtime/Qte.h"
@@ -111,6 +112,7 @@ bool InstallIfNeeded() {
         // Slot 1 is ProcessEvent; preserve the existing TDM/engine handler chain.
         REL::Relocation<std::uintptr_t> table{RE::VTABLE_PlayerControls[0]};
         Dispatch::original = table.write_vfunc(1, Dispatch::Thunk);
+        HookWatch::NoteSlot("InputDispatchHook Dispatch", table, 1);
         installed = true;
         logger::info("[Suppress] ordered PlayerControls input dispatch installed");
     }

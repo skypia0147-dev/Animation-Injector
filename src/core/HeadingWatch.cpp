@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/HeadingWatch.h"
+#include "core/HookWatch.h"
 
 #include <hde64.h>
 
@@ -159,6 +160,7 @@ bool HookEntry(REL::RelocationID id, void* hook, Fn& original, const char* name)
     std::memcpy(stub + length + 6, &back, sizeof(back));
     original = reinterpret_cast<Fn>(stub);
     trampoline.write_branch<5>(entry, hook);
+    HookWatch::Note(std::string("HeadingWatch ") + name, entry, 5);
     return true;
 }
 }  // namespace

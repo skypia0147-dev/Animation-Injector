@@ -21,7 +21,7 @@ namespace AnimationInjector {
 
 struct MoveHold {
     static constexpr float kLetGo = 0.4f;  // seconds; the forward-to-back turn's own 0.37 s
-    bool holding = false;    // the lower action comes in or plays
+    bool holding = false;                  // the lower action comes in or plays
     bool lettingGo = false;  // the player let go of the movement keys: a moveStop is still kept, for kLetGo
     bool kept = false;       // a moveStop the graph did not get
     float speed = 0.0f;
@@ -78,8 +78,8 @@ struct LadderHold {
     static constexpr float kAfter = 0.6f;  // seconds; the climb back measured 0.24 s
     static constexpr float kEase = 0.1f;   // seconds
     static constexpr float kComing = -1.0f, kStanding = -2.0f;
-    static float Step(float axis, float sampled, bool kept, bool runningMoving, bool standing, float delta,
-        float& timer) {
+    static float Step(
+        float axis, float sampled, bool kept, bool runningMoving, bool standing, float delta, float& timer) {
         if (kept) {
             timer = kAfter;
             return axis;

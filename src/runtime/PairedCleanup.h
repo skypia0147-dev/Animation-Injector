@@ -40,18 +40,19 @@ struct Lost {
     bool gone = false, dead = false, ragdoll = false;
     constexpr bool Any() const { return gone || dead || ragdoll; }
 };
-// Whether a playing pair stops because a participant was lost. A target its own clip killed (the 2_KillActor
-// annotation, as a vanilla kill move's victim) is no loss while the initiator can play: the target leaves the
-// animation (it dies and ragdolls) and the initiator plays on to its clip's end (1.0.8). A target lost any other way
-// (a hit from outside, a ragdoll, its 3D gone) stops the pair, as does a lost initiator.
-constexpr bool StopsPlaying(const Lost& initiator, const Lost& target, bool targetKilledByClip) {
+// Whether a playing pair stops because a participant was lost. A target the pair itself let go is no loss while
+// the initiator can play: its clip killed it (the 2_KillActor annotation, as a vanilla kill move's victim, 1.0.8) or
+// a ragdoll function of the pair pushed it (a throw, 1.1.7). The target leaves the animation and the initiator plays
+// on to its clip's end, through the events left in it. A target lost any other way (a hit from outside, a ragdoll,
+// its 3D gone) stops the pair, as does a lost initiator.
+constexpr bool StopsPlaying(const Lost& initiator, const Lost& target, bool targetReleasedByPair) {
     if (initiator.Any() || target.gone) return true;
-    return target.Any() && !targetKilledByClip;
+    return target.Any() && !targetReleasedByPair;
 }
-// Whether a playing pair has played to its end: both clips exited, or the initiator's alone once its clip killed
-// the target (a corpse's clip may never report its exit).
-constexpr bool PlayedOut(bool initiatorExited, bool targetExited, bool targetKilledByClip) {
-    return initiatorExited && (targetExited || targetKilledByClip);
+// Whether a playing pair has played to its end: both clips exited, or the initiator's alone once the pair let the
+// target go (a corpse's or a ragdolled actor's clip may never report its exit).
+constexpr bool PlayedOut(bool initiatorExited, bool targetExited, bool targetReleasedByPair) {
+    return initiatorExited && (targetExited || targetReleasedByPair);
 }
 
 // Missing graphs are not restored graphs. Only a participant-loss stop with an

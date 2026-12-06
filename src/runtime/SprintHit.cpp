@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/SprintHit.h"
+#include "core/HookWatch.h"
 
 #include "core/CallSite.h"
 #include "runtime/ActionRegistry.h"
@@ -36,10 +37,23 @@ constexpr std::array<Populate, kMaxSites> MakeThunks(std::index_sequence<I...>) 
     return {&Thunk<I>...};
 }
 constexpr auto kThunks = MakeThunks(std::make_index_sequence<kMaxSites>{});
-}  // namespace
 
-void Install() {
-    const auto populate = REL::Relocation<std::uintptr_t>{RELOCATION_ID(42832, 44001)}.address();
+// The calls to HitData::Populate where they are, so a call another plugin hooked first stays in (ours calls theirs):
+// SE 1.5.97 (Steamless image) and AE 1.6.1170 (the running game). The runtimes split the callers differently.
+constexpr CallSite::Place kCalls[]{
+    {37606, 0, 0xB6, -1},
+    {37673, 0, 0x1B7, -1},
+    {37674, 0, 0xEB, -1},
+    {42830, 0, 0x83, -1},
+    {0, 38559, -1, 0xB6},
+    {0, 43999, -1, 0x83},
+    {0, 44007, -1, 0x11D},
+    {0, 38627, -1, 0x1C6},
+    {0, 38628, -1, 0x110},
+};
+
+// Every call to Populate in the game's code that still goes to it.
+std::vector<std::uintptr_t> Search(std::uintptr_t a_populate) {
     const auto& text = REL::Module::get().segment(REL::Segment::textx);
     const auto begin = text.address();
     const auto end = begin + text.size();
@@ -50,26 +64,32 @@ void Install() {
         if (*reinterpret_cast<const std::uint8_t*>(at) != 0xE8) continue;
         std::int32_t rel = 0;
         std::memcpy(&rel, reinterpret_cast<const void*>(at + 1), sizeof(rel));
-        if (at + 5 + static_cast<std::intptr_t>(rel) == populate) sites.push_back(at);
-    }
-    std::size_t written = 0;
-    for (const auto site : sites) {
+        if (at + 5 + static_cast<std::intptr_t>(rel) != a_populate) continue;
         DWORD64 imageBase = 0;
-        const auto* entry = ::RtlLookupFunctionEntry(site, &imageBase, nullptr);
+        const auto* entry = ::RtlLookupFunctionEntry(at, &imageBase, nullptr);
         if (!entry) {
-            logger::warn("[SprintHit] +0x{:X}: not inside a known function; not hooked", site - imageBase);
+            logger::warn("[SprintHit] +0x{:X}: not inside a known function; not hooked", at - imageBase);
             continue;
         }
-        const auto function = imageBase + entry->BeginAddress;
-        if (!CallSite::Verify(function, site, "HitData::Populate caller").ok) continue;
+        if (CallSite::Verify(imageBase + entry->BeginAddress, at, "HitData::Populate caller").ok) sites.push_back(at);
+    }
+    return sites;
+}
+}  // namespace
+
+void Install() {
+    const auto populate = REL::Relocation<std::uintptr_t>{RELOCATION_ID(42832, 44001)}.address();
+    const auto sites = CallSite::Locate(kCalls, populate, [&] { return Search(populate); }, "SprintHit Populate");
+    std::size_t written = 0;
+    for (const auto& site : sites) {
         if (written == kMaxSites) {
-            logger::warn("[SprintHit] more than {} calls; +0x{:X} not hooked", kMaxSites, site - imageBase);
+            logger::warn("[SprintHit] more than {} calls; +0x{:X} not hooked", kMaxSites,
+                site.address - REL::Module::get().base());
             continue;
         }
-        g_site[written] = site;
-        g_original[written] = SKSE::GetTrampoline().write_call<5>(site, kThunks[written]);
-        logger::info(
-            "[SprintHit] hooked the call at +0x{:X} (function +0x{:X})", site - imageBase, function - imageBase);
+        g_site[written] = site.address;
+        g_original[written] = SKSE::GetTrampoline().write_call<5>(site.address, kThunks[written]);
+        HookWatch::Note("SprintHit Populate call", site.address, 5);
         ++written;
     }
     logger::info("[SprintHit] HitData::Populate: {} calls found, written={}", sites.size(), written);
