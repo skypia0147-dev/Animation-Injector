@@ -10,5 +10,5 @@
     <True to="Gate"/>
     <False/>
   </Start>
-  <Action id="Gate" clip="Animations\FlowStop\Gate.hkx" safety="0.7"/>
+  <Action id="Gate" clip="Animations\FlowStop\Gate.hkx"/>
 </AnimationSet>

@@ -5,5 +5,5 @@
     <Input id="Use" key="G"/>
   </Inputs>
   <Start to="Hangul" input="Use" cooldown="0.2"/>
-  <Action id="Hangul" clip="Animations\잡기\Grapple.hkx" safety="0.7"/>
+  <Action id="Hangul" clip="Animations\잡기\Grapple.hkx"/>
 </AnimationSet>

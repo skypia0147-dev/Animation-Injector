@@ -4,17 +4,17 @@
   <Start id="BowDodgeBack_Start" to="BowDodgeBack" key="Mouse2" cooldown="0.2">
     <Check kind="actorStatus" option="weaponDrawn"/>
   </Start>
-  <Action id="BowDodgeBack" clip="Animations\DynamicDodgeShot\BowDodgeBack.hkx" safety="2.5">
+  <Action id="BowDodgeBack" clip="Animations\DynamicDodgeShot\BowDodgeBack.hkx">
     <MoveCancel at="0.3" blend="0.1"/>
     <Exit blend="0.3"/>
     <Transition to="BowDodgeLeft" key="Mouse2" from="0.2"/>
   </Action>
-  <Action id="BowDodgeLeft" clip="Animations\DynamicDodgeShot\BowDodgeLeft.hkx" safety="2.5">
+  <Action id="BowDodgeLeft" clip="Animations\DynamicDodgeShot\BowDodgeLeft.hkx">
     <MoveCancel at="event:MoveReady" blend="0.25"/>
     <Exit blend="0.3"/>
     <Transition to="BowDodgeRight" key="Mouse2"/>
   </Action>
-  <Action id="BowDodgeRight" clip="Animations\DynamicDodgeShot\BowDodgeRight.hkx" safety="2.5">
+  <Action id="BowDodgeRight" clip="Animations\DynamicDodgeShot\BowDodgeRight.hkx">
     <MoveCancel at="1.1" blend="0.4"/>
     <Exit blend="0.3"/>
   </Action>

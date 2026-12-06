@@ -5,5 +5,5 @@
     <Input id="Use" key="G"/>
   </Inputs>
   <Start to="Symbols" input="Use" cooldown="0.2"/>
-  <Action id="Symbols" clip="Animations\Test Mod-1\Attack_2+Alt (A)[b]!#$%&amp;',;=@^~{}`.hkx" safety="0.7"/>
+  <Action id="Symbols" clip="Animations\Test Mod-1\Attack_2+Alt (A)[b]!#$%&amp;',;=@^~{}`.hkx"/>
 </AnimationSet>

@@ -324,15 +324,17 @@ int main() {
         // HKX attributes (1.5) read into the fields the elements did.
         {
             const auto p = Parse("<Action id='A' clip='a.hkx' air='both' attack='AttackPower' enter='0.2' "
-                                 "block='jumpStart' safety='2'><Exit blend='0.3'/><IFrame until='0.8'/>"
+                                 "block='jumpStart'><Exit blend='0.3'/><IFrame until='0.8'/>"
                                  "<MoveCancel at='1.2' blend='0.35'/>"
                                  "<Do at='0.1' op='hide'/><Camera/></Action>"
                                  "<Action id='B' clip='b.hkx' air='only'/>");
             Check(p.ok, p.error.c_str());
             const auto& a = p["A"];
             Check(a.condition.inAir == 1 && p["B"].condition.inAir == 2 && a.attack.enabled &&
-                      a.attack.data == "AttackPower" && Near(a.enterBlend, 0.2f) && Near(a.safetyDuration, 2),
-                "air, attack, enter and safety");
+                      a.attack.data == "AttackPower" && Near(a.enterBlend, 0.2f) && Near(a.safetyDuration, 3),
+                "air, attack, enter; the backstop is the fixed 3 s");
+            // `safety` is gone (1.1.7): the backstop is fixed, the attribute is not read.
+            Check(!Parse("<Action id='A' clip='a.hkx' safety='2'/>").ok, "safety is not an attribute");
             Check(a.suppress.when == SuppressSpec::When::kActive && a.suppress.events.size() == 1,
                 "an HKX's block is while it plays");
             Check(a.recovery.enabled && Near(a.recovery.at, 1.2f) && Near(a.exitBlend, 0.3f), "MoveCancel and Exit");

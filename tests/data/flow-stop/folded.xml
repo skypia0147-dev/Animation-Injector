@@ -8,5 +8,5 @@
     <Check kind="alive"/>
     <Or><Check kind="actorStatus" option="sneaking"/><Check kind="actorStatus" option="weaponDrawn"/></Or>
   </Start>
-  <Action id="Gate" clip="Animations\FlowStop\Gate.hkx" safety="0.7"/>
+  <Action id="Gate" clip="Animations\FlowStop\Gate.hkx"/>
 </AnimationSet>

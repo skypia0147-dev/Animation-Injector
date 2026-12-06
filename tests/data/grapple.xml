@@ -160,38 +160,38 @@
       <False to="GrappleSuplex"/>
     </False>
   </Condition>
-  <Action id="GrappleStage01Attacker" clip="Animations\Grapple\Stage01_Attacker.hkx" enter="0.1" safety="10">
+  <Action id="GrappleStage01Attacker" clip="Animations\Grapple\Stage01_Attacker.hkx" enter="0.1">
     <Exit blend="0.2"/>
     <Rotate locked="true"/>
     <HyperArmor/>
   </Action>
-  <Action id="GrappleStage01Target" clip="Animations\Grapple\Stage01_Target.hkx" enter="0.1" safety="10">
+  <Action id="GrappleStage01Target" clip="Animations\Grapple\Stage01_Target.hkx" enter="0.1">
     <Exit blend="0.2"/>
     <Rotate locked="true"/>
     <HyperArmor/>
   </Action>
-  <Action id="GrappleStage02Attacker" clip="Animations\Grapple\Stage02_Attacker.hkx" enter="0.1" safety="10">
+  <Action id="GrappleStage02Attacker" clip="Animations\Grapple\Stage02_Attacker.hkx" enter="0.1">
     <Exit blend="0.2"/>
     <Rotate locked="true"/>
     <HyperArmor/>
   </Action>
-  <Action id="GrappleStage02Target" clip="Animations\Grapple\Stage02_Target.hkx" enter="0.1" safety="10">
+  <Action id="GrappleStage02Target" clip="Animations\Grapple\Stage02_Target.hkx" enter="0.1">
     <Exit blend="0.2"/>
     <Rotate locked="true"/>
     <HyperArmor/>
   </Action>
-  <Action id="GrappleStage10Attacker" clip="Animations\Grapple\Stage10_Attacker.hkx" enter="0.1" safety="10">
+  <Action id="GrappleStage10Attacker" clip="Animations\Grapple\Stage10_Attacker.hkx" enter="0.1">
     <Exit blend="0.2"/>
     <Rotate locked="true"/>
     <HyperArmor/>
   </Action>
-  <Action id="GrappleStage10Target" clip="Animations\Grapple\Stage10_Target.hkx" enter="0.1" safety="10">
+  <Action id="GrappleStage10Target" clip="Animations\Grapple\Stage10_Target.hkx" enter="0.1">
     <Exit blend="0.2"/>
     <Rotate locked="true"/>
     <HyperArmor/>
   </Action>
   <Start to="GrappleStart" event="Grapple_Start"/>
-  <Action id="GrappleStart" clip="Animations\Grapple\Grapple_Start.hkx" air="both" enter="0.1" safety="10">
+  <Action id="GrappleStart" clip="Animations\Grapple\Grapple_Start.hkx" air="both" enter="0.1">
     <Exit blend="0.2"/>
   </Action>
   <Pair id="GrappleAttackFront" clip="Animations\Grapple\Grapple_Crimson_Attack_F_Front.hkx" lostBlend="0.6">

@@ -29,32 +29,32 @@
       </False>
     </True>
   </Start>
-  <Action id="BowDodge_B1" clip="Animations\DynamicDodgeShot\BowDodgeBack.hkx" safety="2.5">
+  <Action id="BowDodge_B1" clip="Animations\DynamicDodgeShot\BowDodgeBack.hkx">
     <Exit blend="0.3"/>
     <IFrame until="0.8"/>
     <MoveCancel at="1.647" blend="0.35"/>
   </Action>
-  <Action id="BowDodge_L1" clip="Animations\DynamicDodgeShot\BowDodgeLeft.hkx" safety="2.5">
+  <Action id="BowDodge_L1" clip="Animations\DynamicDodgeShot\BowDodgeLeft.hkx">
     <Exit blend="0.3"/>
     <IFrame until="0.8"/>
     <MoveCancel at="1.397" blend="0.35"/>
   </Action>
-  <Action id="BowDodge_R1" clip="Animations\DynamicDodgeShot\BowDodgeRight.hkx" safety="2.5">
+  <Action id="BowDodge_R1" clip="Animations\DynamicDodgeShot\BowDodgeRight.hkx">
     <Exit blend="0.3"/>
     <IFrame until="0.8"/>
     <MoveCancel at="1.647" blend="0.35"/>
   </Action>
-  <Action id="SneakBowDodge_B1" clip="Animations\DynamicDodgeShot\SneakBowDodgeBack.hkx" safety="2.5">
+  <Action id="SneakBowDodge_B1" clip="Animations\DynamicDodgeShot\SneakBowDodgeBack.hkx">
     <Exit blend="0.3"/>
     <IFrame until="0.8"/>
     <MoveCancel at="1.647" blend="0.35"/>
   </Action>
-  <Action id="SneakBowDodge_L1" clip="Animations\DynamicDodgeShot\SneakBowDodgeLeft.hkx" safety="2.5">
+  <Action id="SneakBowDodge_L1" clip="Animations\DynamicDodgeShot\SneakBowDodgeLeft.hkx">
     <Exit blend="0.3"/>
     <IFrame until="0.8"/>
     <MoveCancel at="1.397" blend="0.35"/>
   </Action>
-  <Action id="SneakBowDodge_R1" clip="Animations\DynamicDodgeShot\SneakBowDodgeRight.hkx" safety="2.5">
+  <Action id="SneakBowDodge_R1" clip="Animations\DynamicDodgeShot\SneakBowDodgeRight.hkx">
     <Exit blend="0.3"/>
     <IFrame until="0.8"/>
     <MoveCancel at="1.647" blend="0.35"/>

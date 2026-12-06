@@ -4,7 +4,7 @@
     <Input id="Use" key="G"/>
   </Inputs>
   <Start to="Lift" input="Use" cooldown="0.2"/>
-  <Pair id="Lift" clip="Animations\CarryTest\Lift.hkx" enter="0.4" safety="0.7">
+  <Pair id="Lift" clip="Animations\CarryTest\Lift.hkx" enter="0.4">
     <Carry bone="NPC R Hand [RHnd]" targetRoot="NPC Root [Root]" putdown="PutDown" input="Use" target="physics" part="Neck2">
       <Hold blendOut="0.2">
         <Bone name="NPC R Clavicle [RClv]" weight="1"/>
@@ -13,7 +13,7 @@
     <FindPartner rig="chicken" range="250" angle="160"/>
   </Pair>
   <Start to="PutDown" input="Use" cooldown="0.2"/>
-  <Action id="PutDown" clip="Animations\CarryTest\PutDown.hkx" safety="0.7">
+  <Action id="PutDown" clip="Animations\CarryTest\PutDown.hkx">
     <CarryRelease at="0.8"/>
   </Action>
 </AnimationSet>

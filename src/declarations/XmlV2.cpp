@@ -1034,7 +1034,7 @@ struct Compiler {
     ActionSpec action(Node n, const std::string& sourceName) {
         const bool pair = std::string_view(n.name()) == "Pair";
         shape(n,
-            {"id", "clip", "view", "otherView", "air", "attack", "enter", "block", "safety", "lostBlend", "reorient",
+            {"id", "clip", "view", "otherView", "air", "attack", "enter", "block", "lostBlend", "reorient",
                 "interruptOnHit", "loop", "maxHold", "rig", "body", "facing", "signal", "optional", "speed",
                 "speedStart"},
             {"Exit", "Rotate", "IFrame", "HyperArmor", "TimeScale", "Cost", "MoveCancel", "Transition", "FindPartner",
@@ -1306,11 +1306,9 @@ struct Compiler {
         }
         if (auto r = one(n, "MoveCancel")) s.recovery = recoveryDeclaration(r);
         if (auto v = one(n, "EventValues")) s.eventValues = eventValues(v);
-        if (pair) s.safetyDuration = 30.0f;  // a pair's clip is long; a written value replaces it
-        if (n.attribute("safety")) {
-            num(n, "safety", 600, 0.001);
-            s.safetyDuration = n.attribute("safety").as_float(s.safetyDuration);
-        }
+        // The backstop when the clip never reports its length (it never started): 3 s, a pair's 30 s. Not written
+        // in XML since 1.1.7 (`safety` was read and nobody set it; the editor never wrote it).
+        if (pair) s.safetyDuration = 30.0f;
         // Clip-time functions and the camera restore (0.12.260 any action, 0.12.274 an ordinary action's on the
         // actor playing it); third-party interruption stays a pair's.
         features(n, s.pairFeatures, pair);

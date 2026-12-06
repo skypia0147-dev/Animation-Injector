@@ -4,13 +4,13 @@
     <Input id="Use" key="G"/>
   </Inputs>
   <Start to="Lift" input="Use" cooldown="0.2"/>
-  <Pair id="Lift" clip="Animations\CarryTest\Lift.hkx" safety="0.7">
+  <Pair id="Lift" clip="Animations\CarryTest\Lift.hkx">
     <Carry bone="NPC R Hand [RHnd]" targetRoot="NPC Root [Root]" putdown="PutDown" input="Use">
       <Fix/>
     </Carry>
     <FindPartner rig="chicken" range="250" angle="160"/>
   </Pair>
-  <Action id="PutDown" clip="Animations\CarryTest\PutDown.hkx" safety="0.7">
+  <Action id="PutDown" clip="Animations\CarryTest\PutDown.hkx">
     <CarryRelease at="0.8"/>
   </Action>
 </AnimationSet>

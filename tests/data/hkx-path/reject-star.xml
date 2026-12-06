@@ -5,5 +5,5 @@
     <Input id="Use" key="G"/>
   </Inputs>
   <Start to="Star" input="Use" cooldown="0.2"/>
-  <Action id="Star" clip="Animations\Bad*.hkx" safety="0.7"/>
+  <Action id="Star" clip="Animations\Bad*.hkx"/>
 </AnimationSet>
