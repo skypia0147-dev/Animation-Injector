@@ -1035,7 +1035,8 @@ struct Compiler {
         const bool pair = std::string_view(n.name()) == "Pair";
         shape(n,
             {"id", "clip", "view", "otherView", "air", "attack", "enter", "block", "safety", "lostBlend", "reorient",
-                "interruptOnHit", "loop", "maxHold", "rig", "body", "facing", "signal", "optional"},
+                "interruptOnHit", "loop", "maxHold", "rig", "body", "facing", "signal", "optional", "speed",
+                "speedStart"},
             {"Exit", "Rotate", "IFrame", "HyperArmor", "TimeScale", "Cost", "MoveCancel", "Transition", "FindPartner",
                 "Carry", "QTE", "CarryRelease", "EventValues", "Do", "Camera"});
         if (!pair) {
@@ -1175,6 +1176,23 @@ struct Compiler {
             (pair || n.attribute("body") ||
                 (n.attribute("rig") && PairedRig::FromName(get(n, "rig")) != PairedRig::Kind::kCharacter)))
             fail(n, "optional is for a character's ordinary full-body actions (Action, no body or rig)");
+        // speed="graph float variable" (1.1.7, ActionSpec.h): the clip plays at that variable's value.
+        if (n.attribute("speed")) {
+            s.speed = get(n, "speed");
+            const bool name = !s.speed.empty() && s.speed.size() <= 64 &&
+                              std::all_of(s.speed.begin(), s.speed.end(),
+                                  [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+            if (!name) fail(n, "speed is a graph variable name (letters, digits, _): " + s.speed);
+            if (pair || n.attribute("body") ||
+                (n.attribute("rig") && PairedRig::FromName(get(n, "rig")) != PairedRig::Kind::kCharacter))
+                fail(n, "speed is for a character's ordinary full-body actions (Action, no body or rig)");
+        }
+        if (n.attribute("speedStart")) {
+            if (!n.attribute("speed")) fail(n, "speedStart goes with speed");
+            num(n, "speedStart", 10, 0.05);
+            s.hasSpeedStart = true;
+            s.speedStart = n.attribute("speedStart").as_float(1.0f);
+        }
         // Charge (10-30): a loop plays on until a transition, a move cancel or its maxHold (ActionSpec.h LoopSpec).
         boolean(n, "loop");
         s.loop.enabled = n.attribute("loop").as_bool(false);

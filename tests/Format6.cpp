@@ -403,6 +403,21 @@ int main() {
                 "a part action is never optional");
             Check(Refused(Parse("<Action id='A' clip='a.hkx' optional='true' rig='dog'/>"), "optional"),
                 "a creature action is never optional");
+            // speed (1.1.7): the clip's playback speed is a graph float variable, speedStart its value at the request.
+            const auto q = Parse("<Action id='A' clip='a.hkx' speed='weaponSpeedMult'/>"
+                                 "<Action id='B' clip='b.hkx' speed='MCO_AttackSpeed' speedStart='1'/>"
+                                 "<Action id='C' clip='c.hkx'/>");
+            Check(q.ok && q["A"].speed == "weaponSpeedMult" && !q["A"].hasSpeedStart, "speed reads onto the action");
+            Check(q.ok && q["B"].speed == "MCO_AttackSpeed" && q["B"].hasSpeedStart && q["B"].speedStart == 1.0f,
+                "speedStart reads onto the action");
+            Check(q.ok && q["C"].speed.empty(), "no speed: the clip plays at 1");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' speedStart='1'/>"), "speedStart"),
+                "speedStart goes with speed");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' speed='a b'/>"), "speed"), "speed is a variable name");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' speed='S' body='upper'/>"), "speed"),
+                "a part action has no speed");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' speed='S' speedStart='0'/>"), "out of range"),
+                "speedStart is above 0");
         }
         std::cout << "Format 6 checks passed: " << checks << "\n";
         return 0;

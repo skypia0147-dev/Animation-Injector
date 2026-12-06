@@ -82,6 +82,10 @@ struct TriggerDef {
     float time;
     std::int32_t eventId;
     bool relativeToEnd;
+    // A vanilla clip's trigger copied as it is (GraphInjector's vanilla clips): its payload (shared, referenced) and
+    // its acyclic flag.
+    RE::hkbEventPayload* payload = nullptr;
+    bool acyclic = false;
 };
 RE::hkbClipTriggerArray* MakeTriggerArray(const std::vector<TriggerDef>& a_defs);
 RE::hkbClipGenerator* MakeClip(const char* a_name, const char* a_animPath, std::uint16_t a_bindingIndex,

@@ -199,6 +199,7 @@ bool ActionRunner::RestartLinked(const RE::BSFixedString& ground, const RE::BSFi
         Spec().clips.size() != 1 || !p || !p->Is3DLoaded() || p->IsDead())
         return false;
     // The engine restarts the clip without deactivating or activating it (in-game 10-31): the run starts over here.
+    ApplySpeedStart(p);
     if (!p->NotifyAnimationGraph(_startedInAir ? air : ground)) {
         logger::debug("[{}] SelfLink: notify refused; plays on", Spec().id);
         return false;
@@ -230,6 +231,23 @@ void ActionRunner::AbortLinkedRequest() {
     _linkSource = -1;
     _state = State::kIdle;
     BeginAirPhysics(false);
+}
+
+const RE::BSFixedString& ActionRunner::SpeedName() const {
+    if (!_speedName) _speedName = &Fixed(Spec().speed);
+    return *_speedName;
+}
+
+float ActionRunner::ClipRate(RE::Actor* actor) const {
+    if (Spec().speed.empty() || !actor) return 1.0f;
+    float rate = 1.0f;
+    if (!actor->GetGraphVariableFloat(SpeedName(), rate) || !std::isfinite(rate)) return 1.0f;
+    return std::clamp(rate, 0.05f, 10.0f);
+}
+
+void ActionRunner::ApplySpeedStart(RE::Actor* actor) const {
+    const auto& spec = Spec();
+    if (spec.hasSpeedStart && actor) actor->SetGraphVariableFloat(SpeedName(), spec.speedStart);
 }
 
 void ActionRunner::SetupPlayback() {
@@ -287,6 +305,7 @@ bool ActionRunner::RequestImpl(const RE::BSFixedString* ground, const RE::BSFixe
     // A transition sends its own enter event (shared per destination, runtime/FlowLinkRoutes.h), not the action's.
     const RE::BSFixedString& sent = ground ? (airRoute ? *air : *ground) : Fixed(enterEvent);
     logger::debug("[{}] EntryRoute={} event='{}'", spec.id, airRoute ? "air" : "ground", sent.c_str());
+    ApplySpeedStart(p);
     const bool ok = p->NotifyAnimationGraph(sent);
     LogAirPhysics(AirPhase::kAfterEntry);
     logger::debug("[{}] request variant {}('{}') notify={} attackState={} actor {:08X}", spec.id, variant,
@@ -1251,8 +1270,10 @@ void ActionRunner::Update(float a_delta) {
             }
         }
     }
+    // The clip's own time: a speed= clip plays at its variable's rate (1.1.7).
+    const float clipDelta = Spec().speed.empty() ? a_delta : a_delta * ClipRate(Owner());
     if (_state == State::kBlendingOut) {
-        _elapsed += a_delta;
+        _elapsed += clipDelta;
         return;
     }
     if (_linkSource >= 0) {
@@ -1265,7 +1286,7 @@ void ActionRunner::Update(float a_delta) {
     }
     PostCancelWatch(a_delta);
     if (_state == State::kIdle) return;
-    _elapsed += a_delta;
+    _elapsed += clipDelta;
     if (_state == State::kActive) {
         // A loop's transition windows count each cycle's own time (moving charge, 10-30).
         const bool cycles = Spec().loop.enabled && _clipDuration > 0.05f;

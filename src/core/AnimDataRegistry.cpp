@@ -264,7 +264,8 @@ void ApplyCopy(AnimationData* ad, const char* project, const ClipCopy& c) {
     const auto key = std::make_pair(static_cast<const AnimationData*>(ad), LowerName(c.copy));
     if (!g_copyDone.insert(key).second) return;
     RE::BSFixedString copyKey{c.copy.c_str()};
-    if (ad->clips.find(copyKey) != ad->clips.end()) return;
+    const auto existing = ad->clips.find(copyKey);
+    if (existing != ad->clips.end() && !c.replace) return;
     const auto found = ad->clips.find(RE::BSFixedString{c.source.c_str()});
     if (found == ad->clips.end() || !Readable(found->second, sizeof(ClipData))) {
         logger::warn(
@@ -289,9 +290,14 @@ void ApplyCopy(AnimationData* ad, const char* project, const ClipCopy& c) {
         new (&cd->triggers[i].name) RE::BSFixedString(kept[i].first);
         cd->triggers[i].time = kept[i].second;
     }
-    ad->clips.insert(RE::BSTTuple<RE::BSFixedString, ClipData*>{copyKey, cd});
-    logger::debug("[AnimData] {}: ladder copy '{}' of '{}' (speed {:.3f}, annotations {}/{})", project, c.copy,
-        c.source, cd->motionSpeed, kept.size(), n);
+    // A replaced action clip's own data stays allocated: the engine may hold it for a clip playing now.
+    if (existing != ad->clips.end())
+        existing->second = cd;
+    else
+        ad->clips.insert(RE::BSTTuple<RE::BSFixedString, ClipData*>{copyKey, cd});
+    logger::debug("[AnimData] {}: {} '{}' of '{}' (speed {:.3f}, annotations {}/{})", project,
+        existing != ad->clips.end() ? "vanilla data for" : "ladder copy", c.copy, c.source, cd->motionSpeed,
+        kept.size(), n);
 }
 // Every queued copy in every loaded character project. Caller holds g_copyMutex.
 void ApplyCopiesLocked(const char* a_reason) {

@@ -89,6 +89,10 @@ struct Pass {
         std::vector<TransitionInfo> exits;  // staged parent exits, referenced (AddRef) when staged
         bool failureReported = false;       // the failure is logged once per graph
         float nativeBlend = 0;              // the native entry blend's duration
+        // A native clip's playbackSpeed binding (vanilla H2H attacks bind weaponSpeedMult), copied for speed= (1.1.7);
+        // searched at the first action that declares one.
+        bool speedSearched = false;
+        const RE::hkbVariableBindingSet::Binding* speedTemplate = nullptr;
     } fullBody;
     // The shared pair containers (core/PairEntry.h), built at the first paired action of a character
     // graph. They join the root when the pass ends, each only when it holds a pair.
@@ -146,6 +150,18 @@ RE::hkReferencedObject* SharedEffect(
 }
 RE::hkReferencedObject* SharedLinkEffect(const RE::hkReferencedObject* a_template, float a_seconds, int a_eventMode) {
     return SharedEffect(a_template, a_seconds, a_eventMode);
+}
+
+// A link from one action to another ignores the events of the clip it leaves (hkbTransitionEffect
+// EVENT_MODE_IGNORE_FROM_GENERATOR = 2). The clip left behind plays on through the blend, and its annotations would
+// reach the action that has just begun: 12-06 MCO AMCO, Attack1's MCO_WinClose/MCO_Recovery came 0.26 s into Attack2
+// (weaponSpeedMult 1.2 brought them inside the 0.3 s blend), closing its combo window, or ending it at once with a
+// movement key held. A link into itself keeps PROCESS_ALL (1): there the clip left and the clip begun are one node.
+int LinkEventMode(bool a_self) { return a_self ? 1 : 2; }
+
+float EffectSeconds(const RE::hkReferencedObject* a_effect) {
+    constexpr std::size_t kDuration = 0x50;  // hkbBlendingTransitionEffect::duration (see MakeBlendEffect)
+    return *reinterpret_cast<const float*>(reinterpret_cast<const std::uint8_t*>(a_effect) + kDuration);
 }
 // The container exits by the blend variable their effect reads (core/PairEntry.h).
 enum PairExitKind : int { kPairExit, kPairLoss, kPairRecovery };
@@ -1077,7 +1093,7 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
         if (event >= 0 && std::any_of(entries.begin(), entries.end(), [&](const Entry& e) { return e.event == event; }))
             continue;
         const float seconds = link.blend >= 0 ? link.blend : enterBlend;
-        auto* effect = SharedLinkEffect(effects.enter, seconds, 1);
+        auto* effect = SharedLinkEffect(effects.enter, seconds, LinkEventMode(from == action));
         if (event < 0 || !effect) return fail("transition entry unavailable");
         entries.push_back({event, effect, from == action});
     }
@@ -1444,6 +1460,127 @@ const char* PrepareSharedEntry(
     return nullptr;
 }
 
+// The first clip under `root` whose playbackSpeed is bound to a variable (speed=, 1.1.7): vanilla binds its attack
+// clips to weaponSpeedMult (0_master's H2H attacks). Its binding keeps the engine's member path and class.
+const Binding* FindSpeedTemplate(RE::hkbNode* root) {
+    std::vector<RE::hkbNode*> stack{root};
+    std::unordered_set<RE::hkbNode*> seen;
+    std::vector<HkChild> children;
+    while (!stack.empty() && seen.size() < 200000) {
+        auto* node = stack.back();
+        stack.pop_back();
+        if (!node || !seen.insert(node).second) continue;
+        if (SameVTable(node, RE::VTABLE_hkbClipGenerator))
+            if (const auto* binding = FindBinding(node->variableBindingSet.get(), "playbackSpeed")) return binding;
+        const int count = ReadNodeChildren{}(node, children);
+        for (int i = count - 1; i >= 0; --i) stack.push_back(children[i].node);
+    }
+    return nullptr;
+}
+
+// ── Vanilla clips (1.1.7, 12-06) ──────────────────────────────────────────────────────────────
+// An action whose clip file the character's own graphs play (a vanilla directional power attack, a recoil) plays it as
+// the vanilla clip does. A vanilla file carries no annotations: its events are its behavior file's trigger array
+// (1HM_AttackPowerBwdUncropped: preHitFrame, weaponSwing, HitFrame, CastOKStart and an end trigger), and its root
+// motion is the animation data under the vanilla clip's name. Without both the clip played in place and never hit
+// (12-06 AMCO, the directional power attacks). The action's clip takes the trigger array (event ids moved to its own
+// graph by name), the vanilla clip's annotation flag, and the vanilla clip's animation data (AnimData::ClipCopy).
+struct VanillaClip {
+    RE::hkbBehaviorGraph* graph;
+    const RE::hkbClipGenerator* clip;
+};
+using VanillaClipMap = std::unordered_map<std::string, VanillaClip>;
+thread_local const VanillaClipMap* g_vanillaClips = nullptr;            // the pass's (SymbolHook)
+thread_local std::vector<AnimData::ClipCopy>* g_vanillaData = nullptr;  // third person: queued after the pass
+thread_local int g_vanillaUses = 0;                                     // action clips that took one (the log)
+
+std::string ClipFileKey(std::string_view a_file) {
+    std::string key(a_file);
+    for (auto& ch : key) ch = ch == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return key;
+}
+
+// The first vanilla clip of each file a full-body action plays, in the master graph and then the others (each graph
+// on its own: a behavior reference is not followed). Before the symbols are linked: event ids are each graph's own.
+VanillaClipMap FindVanillaClips(
+    RE::hkbBehaviorGraph* a_master, const RE::BSScrapArray<RE::hkbBehaviorGraph*>& a_graphs) {
+    std::unordered_set<std::string> wanted;
+    for (int a = 0; a < Actions::Count(); ++a) {
+        const auto& spec = Actions::Spec(a);
+        if (spec.CreatureAction() || spec.Part() || spec.paired.enabled) continue;
+        for (const auto& c : spec.clips) wanted.insert(ClipFileKey(c.file));
+    }
+    VanillaClipMap found;
+    if (wanted.empty()) return found;
+    std::vector<RE::hkbBehaviorGraph*> all;
+    if (a_master) all.push_back(a_master);
+    for (auto* g : a_graphs)
+        if (g && g != a_master) all.push_back(g);
+    std::vector<HkChild> buffer;
+    for (auto* graph : all) {
+        auto* root = graph->rootGenerator.get();
+        if (!root) continue;
+        std::unordered_set<RE::hkbNode*> seen;
+        std::vector<RE::hkbNode*> stack{root};
+        while (!stack.empty() && seen.size() < 200000) {
+            auto* node = stack.back();
+            stack.pop_back();
+            if (!node || !seen.insert(node).second) continue;
+            if (SameVTable(node, RE::VTABLE_hkbClipGenerator)) {
+                const auto* clip = reinterpret_cast<const RE::hkbClipGenerator*>(node);
+                const char* file = clip->animationName.c_str();
+                if (file && NodeName(node))
+                    if (auto key = ClipFileKey(file); wanted.contains(key))
+                        found.try_emplace(std::move(key), VanillaClip{graph, clip});
+                continue;
+            }
+            if (SameVTable(node, RE::VTABLE_hkbBehaviorReferenceGenerator)) continue;
+            const int count = ListChildren(node, buffer, 4096);
+            for (int i = count - 1; i >= 0; --i) stack.push_back(buffer[i].node);
+        }
+    }
+    return found;
+}
+
+// An action clip's triggers and annotation flag with its vanilla clip's (none: its own only). `a_convert` is changed to
+// the vanilla clip's. The vanilla clip's animation data is queued for the clip's name in third person.
+RE::hkbClipTriggerArray* ClipTriggers(std::vector<TriggerDef> a_own, RE::hkbBehaviorGraph* a_graph,
+    const ClipVariant& a_clip, const std::string& a_action, bool& a_convert) {
+    const auto* map = g_vanillaClips;
+    const auto found = map ? map->find(ClipFileKey(a_clip.file)) : VanillaClipMap::const_iterator{};
+    if (!map || found == map->end()) return MakeTriggerArray(a_own);
+    const auto& vanilla = found->second;
+    constexpr int kDontConvert = 16;  // FLAG_DONT_CONVERT_ANNOTATIONS_TO_TRIGGERS
+    a_convert = (vanilla.clip->flags & kDontConvert) == 0;
+    int copied = 0, lost = 0;
+    const auto* source = vanilla.clip->triggers.get();
+    auto* data = vanilla.graph->data.get();
+    auto* strings = data ? data->stringData.get() : nullptr;
+    if (source && strings) {
+        const auto& names = strings->eventNames;
+        for (const auto& t : source->triggers) {
+            const auto id = static_cast<int>(t.event.id);
+            const char* name = id >= 0 && id < names._size ? names._data[id].c_str() : nullptr;
+            const int mapped = !name ? -1 : vanilla.graph == a_graph ? id : InjectEvent(a_graph, name);
+            if (mapped < 0) {
+                ++lost;
+                continue;
+            }
+            a_own.push_back({t.localTime, mapped, t.relativeToEndOfClip, t.event.payload.get(), t.acyclic});
+            ++copied;
+        }
+    }
+    const char* vanillaName = NodeName(reinterpret_cast<const RE::hkbNode*>(vanilla.clip));
+    if (g_vanillaData) g_vanillaData->push_back({vanillaName, a_clip.clipName, true, true});
+    ++g_vanillaUses;
+    logger::debug("[VanillaClip] {}: '{}' plays as '{}' — {} triggers{}, annotations {}", a_action, a_clip.file,
+        vanillaName, copied, lost ? fmt::format(" ({} without a name, left out)", lost) : "",
+        a_convert ? "converted" : "not converted");
+    if (lost)
+        logger::warn("[VanillaClip] {}: {} of '{}' triggers have no event name; left out", a_action, lost, vanillaName);
+    return MakeTriggerArray(a_own);
+}
+
 // ── Shared pair containers (core/PairEntry.h) ─────────────────────────────────────────────────
 // Builds both role containers of a character graph from the validated native role states
 // (VampireFeedStanding_Front_Victim / _Player) and their root entries. On any mismatch the reason is
@@ -1761,14 +1898,44 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     std::vector<StateInfoLayout*> states;
     auto addEntry = [&](int event, int state, RE::hkReferencedObject* eff, const std::string& name, float blend,
                         bool link) { entries.push_back({event, state, eff, &name, blend, link}); };
+    // speed= (1.1.7): the clip's playbackSpeed bound to the graph variable, added (at speedStart, else 1) when missing.
+    int speedVariable = -1;
+    if (!spec.speed.empty()) {
+        if (!std::exchange(body.speedSearched, true)) {
+            body.speedTemplate = FindSpeedTemplate(graph->rootGenerator.get());
+            if (body.speedTemplate)
+                logger::info("[Speed] a native playbackSpeed binding found: speed= clips follow their variables");
+            else
+                logger::warn("[Speed] no native clip binds playbackSpeed in this graph: speed= clips play at 1");
+        }
+        if (body.speedTemplate) {
+            const float initial = spec.hasSpeedStart ? spec.speedStart : 1.0f;
+            speedVariable = EnsureVariable(graph, spec.speed.c_str(),
+                RE::hkbVariableInfo::VariableType::VARIABLE_TYPE_REAL, [&](RE::hkbBehaviorGraphData& data) {
+                    return data.AddFloatVariable(RE::hkStringPtr(spec.speed.c_str()), initial);
+                });
+            if (speedVariable < 0)
+                logger::error("[Speed] '{}': graph variable '{}' could not be added (one of that name has another "
+                              "type); its clip plays at 1",
+                    spec.id, spec.speed);
+        }
+    }
     for (int i = 0; i < n; ++i) {
         const auto& c = spec.clips[i];
         std::vector<TriggerDef> triggers;
         if (spec.exitTriggerBeforeEnd >= 0) triggers.push_back({spec.exitTriggerBeforeEnd, exitEvent, true});
         auto* transitions = MakeTransitionArray(0);
-        auto* clip = MakeClip(c.clipName.c_str(), c.file.c_str(), binding[i], MakeTriggerArray(triggers),
-            nativeIdle->generator, FrameworkSettings::Get().convertAnnotations);
+        bool convert = FrameworkSettings::Get().convertAnnotations;
+        auto* clipTriggers = ClipTriggers(std::move(triggers), graph, c, spec.id, convert);
+        auto* clip =
+            MakeClip(c.clipName.c_str(), c.file.c_str(), binding[i], clipTriggers, nativeIdle->generator, convert);
         if (spec.loop.enabled) clip->mode = RE::hkbClipGenerator::kModeLooping;  // charge (10-30): plays on
+        if (speedVariable >= 0)
+            if (auto* set = WithBinding(nullptr, *body.speedTemplate, speedVariable)) {
+                clip->variableBindingSet.reset(set);
+                clip->areBindablesCached = false;
+                logger::debug("[Speed] {}: its clip plays at '{}' (variable {})", spec.id, spec.speed, speedVariable);
+            }
         states.push_back(MakeState(("AI_" + spec.id + "_State" + c.tag).c_str(), base + i, clip, transitions));
         addExit(exitEvent, base + i, exitEffect);
         const auto& recovery = spec.recovery;
@@ -1794,7 +1961,7 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
                                   [&](const PendingEntry& e) { return e.link && e.event == event; }))
                 continue;
             const float seconds = link.blend >= 0 ? link.blend : spec.enterBlend >= 0 ? spec.enterBlend : 0.0f;
-            auto* eff = SharedLinkEffect(entry.transition, seconds, 1);
+            auto* eff = SharedLinkEffect(entry.transition, seconds, LinkEventMode(from == action));
             if (event >= 0 && eff) {
                 addEntry(event, base, eff, link.enterEvent, seconds, true);
                 entries.back().self = from == action;
@@ -1966,8 +2133,9 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
         const auto& c = spec.clips[i];
         std::vector<TriggerDef> trig;  // 시각이 음수인 슬롯은 HKX 주석이 이벤트를 쏜다 (트리거 생성 안 함)
         if (spec.exitTriggerBeforeEnd >= 0.0f) trig.push_back({spec.exitTriggerBeforeEnd, res.exitId, true});
-        auto* clip =
-            MakeClip(c.clipName.c_str(), c.file.c_str(), bind[i], MakeTriggerArray(trig), tmpl, fw.convertAnnotations);
+        bool convert = fw.convertAnnotations;
+        auto* clipTriggers = ClipTriggers(std::move(trig), a_graph, c, spec.id, convert);
+        auto* clip = MakeClip(c.clipName.c_str(), c.file.c_str(), bind[i], clipTriggers, tmpl, convert);
         if (spec.loop.enabled) clip->mode = RE::hkbClipGenerator::kModeLooping;  // charge (10-30): plays on
 
         // 전이 배열: [Exit] + [Recovery]
@@ -2034,8 +2202,12 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
             if (event < 0 || std::find(linked.begin(), linked.end(), event) != linked.end()) continue;
             linked.push_back(event);
             auto* effect = enterEff;
-            if (link.blend >= 0) {
-                effect = SharedLinkEffect(eff.enter, link.blend, 1);
+            const bool self = source == a_actionIdx;
+            if (link.blend >= 0 || !self) {
+                const float seconds = link.blend >= 0        ? link.blend
+                                      : spec.enterBlend >= 0 ? spec.enterBlend
+                                                             : EffectSeconds(eff.enter);
+                effect = SharedLinkEffect(eff.enter, seconds, LinkEventMode(self));
                 if (!effect) continue;
             }
             // A transition into itself restarts the clip (10-31).
@@ -2396,6 +2568,22 @@ HkbSymbolIdMap* SymbolHook(RE::hkbBehaviorGraph* a_master, const RE::BSScrapArra
         auto* characterStrings = characterData ? characterData->stringData.get() : nullptr;
         std::optional<NameLookupScope> animationLookup;
         if (characterStrings) animationLookup.emplace(characterStrings->animationNames);
+        // Clips that play a vanilla clip's file (the character's views only).
+        VanillaClipMap vanillaClips;
+        std::vector<AnimData::ClipCopy> vanillaData;
+        const bool characterView = eventRig == PairedRig::Kind::kCharacter || g_currentFirstPerson;
+        if (characterView) vanillaClips = FindVanillaClips(a_master, a_graphs);
+        struct VanillaScope {
+            VanillaScope(const VanillaClipMap* m, std::vector<AnimData::ClipCopy>* d) {
+                g_vanillaClips = m;
+                g_vanillaData = d;
+                g_vanillaUses = 0;
+            }
+            ~VanillaScope() {
+                g_vanillaClips = nullptr;
+                g_vanillaData = nullptr;
+            }
+        } vanillaScope{&vanillaClips, g_currentFirstPerson ? nullptr : &vanillaData};
         for (auto* graph : a_graphs) {
             auto* data = graph ? graph->data.get() : nullptr;
             auto* strings = data ? data->stringData.get() : nullptr;
@@ -2405,6 +2593,12 @@ HkbSymbolIdMap* SymbolHook(RE::hkbBehaviorGraph* a_master, const RE::BSScrapArra
             } else
                 TryInjectGraph(graph, a_character);
         }
+        if (!vanillaClips.empty())
+            logger::info("[VanillaClip] '{}': {} clip files of actions are vanilla clips; {} action clips play them "
+                         "with the vanilla triggers{}",
+                a_path ? a_path : "(none)", vanillaClips.size(), g_vanillaUses,
+                g_currentFirstPerson ? "" : " and animation data");
+        if (!vanillaData.empty()) AnimData::QueueCopies(std::move(vanillaData));
         g_currentFirstPerson = previousFirstPerson;
     } else if (mapsEmpty)
         MeasureCharacterProject(a_graphs, a_character, firstPersonPath);

@@ -199,6 +199,14 @@ struct ActionSpec {
     // When no file is installed for it anywhere (runtime/ClipPresence.h), it is not made and what goes to it is
     // passed over.
     bool optional = false;
+    // speed="weaponSpeedMult" (1.1.7): the clip's playback speed is this float graph variable, read as it plays (MCO's
+    // AMCO binds its attack clips to weaponSpeedMult, ADXP to MCO_AttackSpeed). The graph gets the variable (at
+    // speedStart, else 1) when it has none. The runner's clock runs at the same rate, so every time the action declares
+    // is clip time. speedStart="1": the value the variable takes as the action is requested, before its clip's
+    // annotations can set it (MCO sets MCO_AttackSpeed to 1 at each attack). Empty speed: the clip plays at 1.
+    std::string speed;
+    bool hasSpeedStart = false;
+    float speedStart = 1.0f;
     float safetyDuration = 3.0f;         // 클립 길이를 모를 때의 보험 타이머 (페어 기본은 파서가 30)
     float exitTriggerBeforeEnd = 0.05f;  // 클립 끝 몇 초 전에 exit 발화. <0 = 트리거를 만들지 않음(HKX 주석이 공급)
     // Charge (10-30): an on="end" transition takes the Exit point (seconds before the clip's end) from the exit

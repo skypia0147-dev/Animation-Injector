@@ -23,6 +23,9 @@ struct ClipCopy {
     // false: the copy gets the motion but none of the source's annotations (a clip whose own file carries them:
     // core/OwnLocomotion's clips).
     bool annotations = true;
+    // true: the copy replaces the data registered for an action's clip of that name (an action playing a vanilla clip
+    // file takes the vanilla clip's motion, GraphInjector); false: a name that is already there is left as it is.
+    bool replace = false;
 };
 // Queues the copies (one per copy name; a later request for a name already queued is ignored) and registers them in
 // the character projects loaded now; TryRegister registers them in projects that load later. Any thread.

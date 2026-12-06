@@ -221,7 +221,11 @@ RE::hkbClipTriggerArray* MakeTriggerArray(const std::vector<TriggerDef>& a_defs)
         t[i].localTime = a_defs[i].relativeToEnd ? -std::fabs(a_defs[i].time) : a_defs[i].time;
         t[i].event.id = static_cast<RE::hkbEventBase::SystemEventIDs>(a_defs[i].eventId);
         t[i].relativeToEndOfClip = a_defs[i].relativeToEnd;
-        t[i].acyclic = false;
+        t[i].acyclic = a_defs[i].acyclic;
+        if (auto* payload = a_defs[i].payload) {
+            *reinterpret_cast<RE::hkbEventPayload**>(&t[i].event.payload) = payload;
+            AddRef(payload);
+        }
         t[i].isAnnotation = false;
     }
     OwnArray(arr->triggers, t, n);

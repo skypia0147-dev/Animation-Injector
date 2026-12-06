@@ -133,6 +133,11 @@ public:
 
 private:
     float SafetyTime() const noexcept;
+    // speed= (1.1.7, ActionSpec.h): the clip's playback rate, the graph variable's value (1 without one). The
+    // runner's clock runs at it, so the action's declared times stay clip time.
+    float ClipRate(RE::Actor* actor) const;
+    // speedStart: the variable set as the action is requested, before its clip's annotations.
+    void ApplySpeedStart(RE::Actor* actor) const;
     void PostCancelWatch(float a_delta);
     enum class AirPhase : std::uint8_t { kBeforeEntry, kAfterEntry, kAfterSetup, kFrame, kFinish, kAdopt };
     void BeginAirPhysics(bool a_inAir);
@@ -164,6 +169,9 @@ private:
     // The clip translation the hook last saw (animation thread), and the way and speed it gave (read in Update).
     float _clipTime = -1.0f, _clipX = 0.0f, _clipY = 0.0f;
     std::atomic<float> _clipYaw{0.0f}, _clipSpeed{0.0f};
+    // speed='s variable name, made once (no string work in the per-frame ClipRate).
+    mutable const RE::BSFixedString* _speedName = nullptr;
+    const RE::BSFixedString& SpeedName() const;
     std::atomic<unsigned> _clipSamples{0};
     unsigned _clipSamplesMeasured = 0;
     float _exitingTime = 0.0f;    // kExiting 경과 (클립 비활성이 안 오면 강제 Finish)
