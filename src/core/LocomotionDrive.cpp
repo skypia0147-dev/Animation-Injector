@@ -279,11 +279,11 @@ bool RebindParameter(RE::hkbBehaviorGraph* graph, RE::hkbNode* blender, const ch
 std::atomic<RE::hkbNode*> g_switchSample{nullptr};  // a vanilla selector bound to an int variable
 std::atomic_int g_switchBinding{-1};                // that binding's place in its set
 
-// The player's stop after a lower action (12-04 user report: letting go of the back key in the forward-to-back turn,
-// the upper body ran on, arms swinging, while the legs stopped; 1.1.5 played the locomotion clips at Speed / their
-// file's speed, so they slowed with the stop and stood still at Speed 0). The speed ladders' clips (by node name, the
-// names the graph pass noted: the per-actor clones keep them) step by `g_playerLadderStep` of their timestep: Speed
-// over the ladder axis, 0 standing, 1 otherwise (Step).
+// The player's stop (12-04 user report after a lower action: letting go of the back key in the forward-to-back turn,
+// the upper body ran on, arms swinging, while the legs stopped; 12-07 any stop; 1.1.5 played the locomotion clips at
+// Speed / their file's speed, so they slowed with the stop and stood still at Speed 0). The speed ladders' clips (by
+// node name, the names the graph pass noted: the per-actor clones keep them) step by `g_playerLadderStep` of their
+// timestep: the falling Speed's share, 0 standing, 1 otherwise (Step).
 struct NameHash {
     using is_transparent = void;
     std::size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
@@ -293,6 +293,7 @@ std::mutex g_ladderClipLock;
 NameSet g_ladderClipNames;                                  // g_ladderClipLock, graph pass
 std::atomic<std::shared_ptr<const NameSet>> g_ladderClips;  // published copy, read by the clip hook
 std::atomic<float> g_playerLadderStep{1.0f};
+float g_playerStopFrom = 1.0f;  // the player's Speed as its stop began (main thread: the player's update)
 
 // A graph was bound (RebindDirection / BindSwitch): until then no actor has a graph to step.
 std::atomic_bool g_any{false};
@@ -335,8 +336,8 @@ struct UpdateAnimation {
         // moves and whether it stops (the player only, standing with no movement key: a side turn held on its keys
         // also stands for a moment as it ends, 12-04 user report "the side turns went wrong"), read once at the first
         // graph that has the axis.
-        bool ladderRead = false, kept = false, runningMoving = false, standing = false;
-        float actorSpeed = 0.0f;
+        bool ladderRead = false, kept = false, runningMoving = false, standing = false, letGo = false;
+        float actorSpeed = 0.0f, walkSpeed = 0.0f, runSpeed = 0.0f;
         // The actor's values, read once at the first graph that needs them.
         const auto activeIndex = manager->GetRuntimeData().activeGraph;
         std::uint32_t index = 0;
@@ -363,23 +364,45 @@ struct UpdateAnimation {
                         state && (state->actorState1.running || state->IsSprinting()) && speedRead && actorSpeed > 0.0f;
                     standing =
                         speedRead && actorSpeed <= 0.0f && actor->IsPlayerRef() && !InputSink::Get()->AnyMoveInput();
+                    // The player's movement let go (any stop, 12-07): the engine's own input, so autorun is not a
+                    // stop; nothing for NPCs, whose ladder clips the clip hook does not slow.
+                    if (enabled && actor->IsPlayerRef()) {
+                        const auto* controls = RE::PlayerControls::GetSingleton();
+                        letGo = controls && !controls->data.autoMove &&
+                                std::fabs(controls->data.moveInputVec.x) < 0.1f &&
+                                std::fabs(controls->data.moveInputVec.y) < 0.1f;
+                        // Where a stop's axis comes down to (LadderHold::StopAxis): from the steady walking and running
+                        // Speeds, whatever changed them (11-16, measured at SpeedMult 70..160).
+                        if (letGo) {
+                            walkSpeed = actor->GetWalkSpeed();
+                            runSpeed = actor->GetRunSpeed();
+                        }
+                    }
                 }
                 float timer = 0.0f;
                 graph->GetGraphVariableFloat(ladderHoldName, timer);
                 const float timerBefore = timer;
-                const float next = LadderHold::Step(axisNow, sampledNow, kept, runningMoving, standing, delta, timer);
+                const float next = LadderHold::Step(
+                    axisNow, sampledNow, kept, runningMoving, standing, letGo, walkSpeed, runSpeed, delta, timer);
                 if (next != axisNow) graph->SetGraphVariableFloat(ladderName, next);
                 if (timer != timerBefore) graph->SetGraphVariableFloat(ladderHoldName, timer);
-                // The player stopping after a lower action: the ladders' clips slow with the Speed and stand still.
+                // The player stopping: the ladders' clips slow with the Speed and stand still. A stop from a run or walk
+                // slows by the Speed over the Speed it began at (the axis is SpeedSampled's scale, not Speed's: 112
+                // against 80 in the 12-07 walk); the stop after a lower action, whose Speed fell to 0 in the action,
+                // by the Speed over the held axis.
                 if (actor->IsPlayerRef() && !stepWritten) {
                     stepWritten = true;
                     float step = 1.0f;
-                    if (enabled && !kept && timer != 0.0f && !InputSink::Get()->AnyMoveInput())
-                        step = next > 1.0f ? std::clamp(actorSpeed / next, 0.0f, 1.0f) : 0.0f;
+                    if (enabled && !kept && timer != 0.0f && !InputSink::Get()->AnyMoveInput()) {
+                        if (timer <= LadderHold::kStopping) {
+                            if (timerBefore > LadderHold::kStopping) g_playerStopFrom = std::max(actorSpeed, 1.0f);
+                            step = std::clamp(actorSpeed / g_playerStopFrom, 0.0f, 1.0f);
+                        } else
+                            step = next > 1.0f ? std::clamp(actorSpeed / next, 0.0f, 1.0f) : 0.0f;
+                    }
                     const float before = g_playerLadderStep.exchange(step, std::memory_order_relaxed);
                     if ((before < 1.0f) != (step < 1.0f))
-                        logger::debug(
-                            "[Locomotion] player stopping after a lower action: ladder clips {} (Speed {:.0f}, axis {:.0f})",
+                        logger::debug("[Locomotion] player stopping: ladder clips {} (Speed {:.0f}, axis {:.0f})",
                             step < 1.0f ? "slow down" : "play on", actorSpeed, next);
                 }
             }
@@ -442,6 +465,7 @@ void ResetOnLoad() {
     }
     g_pivot = Pivot{};
     g_playerLadderStep.store(1.0f);
+    g_playerStopFrom = 1.0f;
 }
 
 void NoteLadderClips(RE::hkbNode* ladder) {

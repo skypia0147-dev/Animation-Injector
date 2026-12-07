@@ -183,52 +183,114 @@ int main() {
         {
             constexpr float dt = 0.01f;
             float timer = 0.0f;
-            Check(Near(LadderHold::Step(250.0f, 260.0f, false, true, false, dt, timer), 260.0f) && timer == 0.0f,
+            Check(Near(LadderHold::Step(250.0f, 260.0f, false, true, false, false, 0.0f, 0.0f, dt, timer), 260.0f) &&
+                      timer == 0.0f,
                 "no action: SpeedSampled");
-            Check(Near(LadderHold::Step(339.0f, 120.0f, true, true, false, dt, timer), 339.0f) && timer > 0.0f,
+            Check(Near(LadderHold::Step(339.0f, 120.0f, true, true, false, false, 0.0f, 0.0f, dt, timer), 339.0f) &&
+                      timer > 0.0f,
                 "under the action the axis stays while SpeedSampled falls");
-            Check(Near(LadderHold::Step(339.0f, 0.0f, true, false, true, dt, timer), 339.0f), "even at Speed 0");
+            Check(Near(LadderHold::Step(339.0f, 0.0f, true, false, true, true, 0.0f, 0.0f, dt, timer), 339.0f),
+                "even at Speed 0");
             float axis = 339.0f;
             for (float s = 36.7f; s < 339.0f; s += 13.6f)
-                axis = LadderHold::Step(axis, s, false, true, false, dt, timer);
+                axis = LadderHold::Step(axis, s, false, true, false, false, 0.0f, 0.0f, dt, timer);
             Check(Near(axis, 339.0f) && timer > 0.0f, "the climb back keeps the run");
-            axis = LadderHold::Step(axis, 339.1f, false, true, false, dt, timer);
+            axis = LadderHold::Step(axis, 339.1f, false, true, false, false, 0.0f, 0.0f, dt, timer);
             Check(Near(axis, 339.1f) && timer == 0.0f, "caught up: SpeedSampled again, nothing pending");
             // Turned into a slower run (back, SpeedSampled 236): held kAfter, then down, never under SpeedSampled.
-            LadderHold::Step(339.0f, 100.0f, true, true, false, dt, timer);
+            LadderHold::Step(339.0f, 100.0f, true, true, false, false, 0.0f, 0.0f, dt, timer);
             axis = 339.0f;
             int frames = 0;
             while (timer != 0.0f && frames < 1000) {
-                axis = LadderHold::Step(axis, 236.0f, false, true, false, dt, timer);
+                axis = LadderHold::Step(axis, 236.0f, false, true, false, false, 0.0f, 0.0f, dt, timer);
                 ++frames;
             }
             Check(Near(axis, 236.0f) && frames > 60 && frames < 120,
                 "a slower run: held 0.6 s, then down in about 0.4 s");
             // Let go walking (not running): comes down at once, eased.
-            LadderHold::Step(339.0f, 100.0f, true, true, false, dt, timer);
-            axis = LadderHold::Step(339.0f, 90.0f, false, false, false, dt, timer);
+            LadderHold::Step(339.0f, 100.0f, true, true, false, false, 0.0f, 0.0f, dt, timer);
+            axis = LadderHold::Step(339.0f, 90.0f, false, false, false, false, 0.0f, 0.0f, dt, timer);
             Check(axis < 339.0f && axis > 300.0f && timer < 0.0f, "walking after it: eases down from the first frame");
             // A run that speeds up meanwhile is taken at once.
-            axis = LadderHold::Step(axis, 400.0f, false, true, false, dt, timer);
+            axis = LadderHold::Step(axis, 400.0f, false, true, false, false, 0.0f, 0.0f, dt, timer);
             Check(Near(axis, 400.0f) && timer == 0.0f, "a higher SpeedSampled is taken at once");
             // Stopped after the action (12-04, the keys let go in the forward-to-back turn): the axis stays through
             // the stop's cross-fade while SpeedSampled falls, and is SpeedSampled again at the first move.
-            LadderHold::Step(325.5f, 0.0f, true, false, true, dt, timer);
+            LadderHold::Step(325.5f, 0.0f, true, false, true, true, 0.0f, 0.0f, dt, timer);
             axis = 325.5f;
             for (int i = 0; i < 200; ++i)
-                axis = LadderHold::Step(axis, 325.5f * (1.0f - i / 200.0f), false, false, true, dt, timer);
+                axis = LadderHold::Step(
+                    axis, 325.5f * (1.0f - i / 200.0f), false, false, true, true, 0.0f, 0.0f, dt, timer);
             Check(Near(axis, 325.5f) && timer < 0.0f, "standing after it: the axis stays for 2 s");
-            axis = LadderHold::Step(axis, 12.0f, false, false, false, dt, timer);
+            axis = LadderHold::Step(axis, 12.0f, false, false, false, false, 0.0f, 0.0f, dt, timer);
             Check(Near(axis, 12.0f) && timer == 0.0f, "moving again: SpeedSampled at once");
             // Running on after it, then a stop: held from the stand on.
-            LadderHold::Step(339.0f, 100.0f, true, true, false, dt, timer);
-            axis = LadderHold::Step(339.0f, 150.0f, false, true, false, dt, timer);
-            axis = LadderHold::Step(axis, 0.0f, false, false, true, dt, timer);
+            LadderHold::Step(339.0f, 100.0f, true, true, false, false, 0.0f, 0.0f, dt, timer);
+            axis = LadderHold::Step(339.0f, 150.0f, false, true, false, false, 0.0f, 0.0f, dt, timer);
+            axis = LadderHold::Step(axis, 0.0f, false, false, true, true, 0.0f, 0.0f, dt, timer);
             Check(Near(axis, 339.0f) && timer < 0.0f, "running on, then standing: held");
-            // No action: standing is vanilla.
+            // Any stop (12-07, user: the stop's blend was never meant to go with the walk/run split): the keys let go
+            // and SpeedSampled falling, the axis stays through the slow-down and the stand, as after an action.
             timer = 0.0f;
-            Check(Near(LadderHold::Step(200.0f, 0.0f, false, false, true, dt, timer), 0.0f) && timer == 0.0f,
-                "no action: a stand follows SpeedSampled");
+            Check(
+                Near(LadderHold::Step(112.0f, 112.0f, false, false, false, true, 112.0f, 339.0f, dt, timer), 112.0f) &&
+                    timer == 0.0f,
+                "keys let go, SpeedSampled not yet falling: SpeedSampled");
+            Check(Near(LadderHold::Step(112.0f, 40.0f, false, false, false, true, 112.0f, 339.0f, dt, timer), 112.0f) &&
+                      timer <= LadderHold::kStopping,
+                "SpeedSampled falling with no key: a stop, held");
+            axis = 112.0f;
+            for (int i = 0; i < 20; ++i)
+                axis = LadderHold::Step(axis, 0.0f, false, false, false, true, 112.0f, 339.0f, dt, timer);
+            Check(Near(axis, 112.0f) && timer <= LadderHold::kStopping, "slowing to the stand: held");
+            axis = LadderHold::Step(axis, 0.0f, false, false, true, true, 112.0f, 339.0f, dt, timer);
+            Check(Near(axis, 112.0f) && timer == LadderHold::kStanding, "standing: held through the cross-fade");
+            axis = LadderHold::Step(axis, 5.0f, false, false, false, false, 112.0f, 339.0f, dt, timer);
+            Check(Near(axis, 5.0f) && timer == 0.0f, "moving again: SpeedSampled at once");
+            // A key again before the stand: comes down to SpeedSampled, eased, or up to it at once.
+            timer = 0.0f;
+            LadderHold::Step(112.0f, 40.0f, false, false, false, true, 112.0f, 339.0f, dt, timer);
+            axis = LadderHold::Step(112.0f, 30.0f, false, false, false, false, 112.0f, 339.0f, dt, timer);
+            Check(axis < 112.0f && axis > 30.0f && timer == LadderHold::kComing, "a key before the stand: eases down");
+            // No stand within kStopLimit (moved with no key: autorun is not let go, but an AI-driven player is):
+            // let go, and not taken again while it eases.
+            timer = 0.0f;
+            axis = LadderHold::Step(112.0f, 80.0f, false, false, false, true, 112.0f, 339.0f, dt, timer);
+            int held = 0;
+            while (timer <= LadderHold::kStopping && held < 1000) {
+                axis = LadderHold::Step(axis, 80.0f, false, false, false, true, 112.0f, 339.0f, dt, timer);
+                ++held;
+            }
+            Check(held >= 95 && held <= 101 && axis > 100.0f && axis < 112.0f, "no stand: held kStopLimit, then eases");
+            for (int i = 0; i < 100; ++i)
+                axis = LadderHold::Step(axis, 80.0f, false, false, false, true, 112.0f, 339.0f, dt, timer);
+            Check(Near(axis, 80.0f) && timer == 0.0f, "then down to SpeedSampled and left there");
+            // A higher SpeedSampled with no key (speeding up, not a stop) is taken at once.
+            timer = 0.0f;
+            LadderHold::Step(112.0f, 40.0f, false, false, false, true, 112.0f, 339.0f, dt, timer);
+            axis = LadderHold::Step(112.0f, 150.0f, false, false, false, true, 112.0f, 339.0f, dt, timer);
+            Check(Near(axis, 150.0f) && timer == 0.0f, "speeding up with no key: SpeedSampled");
+            // Standing with nothing to hold (the axis already at SpeedSampled): vanilla.
+            timer = 0.0f;
+            Check(Near(LadderHold::Step(0.0f, 0.0f, false, false, true, true, 112.0f, 339.0f, dt, timer), 0.0f) &&
+                      timer == 0.0f,
+                "standing still: SpeedSampled");
+            // Let go after an action while still running: a stop from there on.
+            LadderHold::Step(339.0f, 100.0f, true, true, false, false, 112.0f, 339.0f, dt, timer);
+            axis = LadderHold::Step(339.0f, 150.0f, false, true, false, true, 112.0f, 339.0f, dt, timer);
+            Check(axis < 339.0f && axis > 290.0f && timer <= LadderHold::kStopping,
+                "keys let go after the action: a stop");
+            // A run's stop comes down to a quarter of the run in 0.2 s (11-16 "C", 12-07 user), and stays there.
+            timer = 0.0f;
+            axis = 339.0f;
+            for (int i = 0; i < 20; ++i)
+                axis = LadderHold::Step(axis, 339.0f - i * 17.0f, false, false, false, true, 112.0f, 339.0f, dt, timer);
+            Check(Near(axis, 168.75f) && timer <= LadderHold::kStopping,
+                "a run's stop: down to a quarter of the run (C)");
+            for (int i = 0; i < 10; ++i)
+                axis = LadderHold::Step(axis, 0.0f, false, false, false, true, 112.0f, 339.0f, dt, timer);
+            axis = LadderHold::Step(axis, 0.0f, false, false, true, true, 112.0f, 339.0f, dt, timer);
+            Check(Near(axis, 168.75f) && timer == LadderHold::kStanding, "standing: a quarter of the run held");
         }
 
         // <VariableRegistry> (runtime/GraphVariables.h): what the parser reads and rejects.

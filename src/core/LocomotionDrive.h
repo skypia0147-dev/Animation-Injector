@@ -56,16 +56,17 @@ bool BindSwitch(RE::hkbBehaviorGraph* graph, RE::hkbNode* selector);
 
 // The walk/run speed ladders' axis (runtime/MoveHold.h LadderHold): SpeedSampled, except that around a lower action
 // (the turns) it keeps the run the actor had, so the upper body, which the locomotion below shows, keeps running
-// (12-04 user decision: the turns only). kLadderHoldVariable is its timer, per graph.
+// (12-04 user decision: the turns only), and the player's stop holds it through the stand (12-07: any stop).
+// kLadderHoldVariable is its timer, per graph.
 inline constexpr const char* kLadderSpeedVariable = "AI_LadderSpeed";
 inline constexpr const char* kLadderHoldVariable = "AI_LadderSpeedHold";
 // Graph pass. Points a speed ladder's blendParameter binding (SpeedSampled) at kLadderSpeedVariable, adding the
 // variables to `graph` once. False (one warning) when the binding is not the expected one: the ladder keeps
 // SpeedSampled.
 bool RebindLadderSpeed(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder);
-// Graph pass: a speed ladder's clips, by name. The player stopping after a lower action (no movement key, LadderHold
-// still at work) steps them by Speed over the ladder axis, 0 standing (12-04 user report: the arms swung on as the
-// legs stopped), the way 1.1.5 played them at Speed / their file's speed.
+// Graph pass: a speed ladder's clips, by name. The player stopping (no movement key, LadderHold at work) steps them
+// by the falling Speed, 0 standing (12-04 user report after a lower action: the arms swung on as the legs stopped;
+// 12-07 any stop), the way 1.1.5 played them at Speed / their file's speed.
 void NoteLadderClips(RE::hkbNode* ladder);
 // Any thread (ClipHooks' hkbClipGenerator update): what the clip's timestep is multiplied by.
 float LadderClipStep(const RE::hkbClipGenerator* clip, const RE::hkbContext& context);
