@@ -67,6 +67,9 @@ void Reset();
 bool Running(RE::Actor* actor, int layer = -1);
 // The action `actor` plays on `layer` coming in or playing (not blending out), or -1 (runtime/Signals.h).
 int Playing(RE::Actor* actor, int layer);
+// The part actions whose clips `actor` still plays, in the layers' stack order: coming in, playing, blending out, or
+// fading under the action that took over (an event their clips send finds its values among them, 1.1.8). Main thread.
+void Clips(RE::Actor* actor, std::vector<int>& out);
 // The action waiting on `layer` for its crossing to end, or -1: it plays next.
 int Queued(RE::Actor* actor, int layer);
 // The sprint button hook (the gate above). Plugin load.

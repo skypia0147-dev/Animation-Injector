@@ -9,6 +9,7 @@
 #include "runtime/EventRegistryMerge.h"
 #include "runtime/EventValuesMatch.h"
 #include "runtime/PairedSession.h"
+#include "runtime/PartRunner.h"
 #include "runtime/Qte.h"
 #include <mutex>
 #include <set>
@@ -54,21 +55,20 @@ struct Delayed {
 std::vector<Delayed> delayed;                         // main thread
 std::set<std::pair<std::size_t, int>> missingLogged;  // (event, action) whose numbers were missing, logged once
 
-// Main thread. The action or pair playing on `actor`, or -1.
-int PlayingAction(RE::Actor* actor) {
-    int playing = -1;
+// Main thread. The actions whose clips `actor` plays: its full-body action, its pair's, then its part actions
+// (1.1.8: an upper body's sound took the registry's volume, not the action's).
+void PlayingActions(RE::Actor* actor, std::vector<int>& out) {
     Actions::FindRunner(actor, [&](int action, ActionRunner& r) {
         if (r.GetState() == ActionRunner::State::kIdle) return false;
-        playing = action;
+        out.push_back(action);
         return true;
     });
-    if (playing >= 0) return playing;
     const auto handle = actor->GetHandle();
     const auto status = PairedSession::ReadStatus();
     if (status.phase != PairedSession::Phase::kIdle &&
         (status.initiator.actor == handle || status.target.actor == handle))
-        return status.action;
-    return -1;
+        out.push_back(status.action);
+    PartRunner::Clips(actor, out);
 }
 
 // Each action's <EventValues> resolved to the registry's functions by event and function index (0.12.281).
@@ -197,12 +197,25 @@ void Update(float delta) {
         if (q.sent) continue;
         auto context = EventEffects::ContextFor(actor.get(), e.name.c_str());
         context.registered = true;
-        // The numbers come from the action or pair playing on the sender (0.12.281), else the registry's own
-        // (1.1.0), else the defaults.
-        const int action = e.byAction.empty() ? -1 : PlayingAction(actor.get());
+        // The numbers come from the first action playing on the sender that gives values for this event: its
+        // full-body action, its pair, its part actions (0.12.281, parts 1.1.8). Else the registry's own (1.1.0),
+        // else the defaults. The first playing action names a warning.
+        int action = -1;
         const ActionValues* own = nullptr;
-        for (const auto& v : e.byAction)
-            if (v.action == action) own = &v;
+        if (!e.byAction.empty()) {
+            static std::vector<int> playing;  // main thread
+            playing.clear();
+            PlayingActions(actor.get(), playing);
+            for (const int a : playing) {
+                for (const auto& v : e.byAction)
+                    if (v.action == a) own = &v;
+                if (own) {
+                    action = a;
+                    break;
+                }
+            }
+            if (!own && !playing.empty()) action = playing.front();
+        }
         for (std::size_t i = 0; i < e.functions.size(); ++i) {
             const auto& f = own ? own->functions[i] : e.functions[i];
             if (NeedsValues(f.op) && !(own && own->given[i]) && !f.registryValues) {

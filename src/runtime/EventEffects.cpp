@@ -146,6 +146,7 @@ void PlaySound(const EventFunctionSpec& f, RE::Actor* actor) {
         return;
     }
     handle.SetVolume(std::clamp(f.volume, 0.0f, 1.0f));
+    logger::debug("[EventEffects] sound '{}' {}:{} volume {:.2f} at {}", f.file, f.plugin, f.form, f.volume, f.bone);
     handle.SetPosition(node->world.translate);
     handle.SetObjectToFollow(node);
     handle.Play();

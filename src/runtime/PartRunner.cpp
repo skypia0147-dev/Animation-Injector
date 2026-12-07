@@ -810,6 +810,16 @@ int Playing(RE::Actor* actor, int layer) {
     const auto& l = it->second.layers[static_cast<std::size_t>(layer)];
     return Active(l) ? l.action : -1;
 }
+void Clips(RE::Actor* actor, std::vector<int>& out) {
+    if (!actor) return;
+    const auto it = g_entries.find(actor->GetFormID());
+    if (it == g_entries.end()) return;
+    for (const auto layer : kStackOrder) {
+        const auto& l = it->second.layers[layer];
+        if (l.phase != Phase::kIdle && l.action >= 0) out.push_back(l.action);
+        if (l.fading >= 0) out.push_back(l.fading);
+    }
+}
 int Queued(RE::Actor* actor, int layer) {
     if (!actor || layer < 0 || layer >= static_cast<int>(kBodyLayers)) return -1;
     const auto it = g_entries.find(actor->GetFormID());
