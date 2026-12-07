@@ -8,6 +8,7 @@
 #include "runtime/InputSink.h"
 #include "runtime/LowerMotion.h"
 #include "runtime/PairedSession.h"
+#include "runtime/PostCancelTime.h"
 #include "runtime/Signals.h"
 
 #include <array>
@@ -71,6 +72,19 @@ struct Entry {
     std::unordered_map<int, float> cooldowns;  // action -> seconds left
 };
 std::unordered_map<RE::FormID, Entry> g_entries;  // main thread
+
+// A lower action's bAnimationDriven left on to what interrupted it (GiveBackDriven): an attack entered from it does not
+// turn it off at its end (12-07 user report: after a turn cut by an attack the player could not move; the flag stayed
+// on, the keys raised the Speed and nothing moved). It is watched as a full-body action's cancel-out is
+// (ActionRunner::PostCancelWatch, runtime/PostCancelTime.h): off once the attack is over, unless one of our actions or
+// a pair has it by then. A lower action starting meanwhile takes it over (DriveLower). Kept apart from g_entries,
+// which an actor leaves once its layers are idle.
+struct DrivenWatch {
+    RE::ActorHandle handle;
+    float left = PostCancelTime::kWatch;  // seconds
+    float age = 0.0f;                     // seconds since the lower action left it
+};
+std::unordered_map<RE::FormID, DrivenWatch> g_drivenWatch;  // main thread
 
 // The player's sprint, stopped by a part action's start: the held sprint key's repeats are kept from the sprint
 // handler until the key goes up or is pressed again (core: SprintHandler::ProcessButton).
@@ -460,7 +474,9 @@ void GiveBackDriven(RE::Actor* actor, Entry& e) {
     if (!std::exchange(e.drove, false)) return;
     const auto* state = actor->AsActorState();
     if (Actions::BusyActive(actor) || (state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone)) {
-        logger::debug("[Part] {:08X} bAnimationDriven left on: another action drives the actor", actor->GetFormID());
+        g_drivenWatch.insert_or_assign(actor->GetFormID(), DrivenWatch{actor->GetHandle()});
+        logger::debug("[Part] {:08X} bAnimationDriven left on: another action drives the actor (watched to its end)",
+            actor->GetFormID());
         return;
     }
     static const RE::BSFixedString driven{"bAnimationDriven"};
@@ -509,8 +525,12 @@ void DriveLower(RE::Actor* actor, Entry& e, float delta) {
         } else
             l.letGo = -1.0f;
         bool on = false;
-        if (!e.drove && actor->GetGraphVariableBool(driven, on) && !on && actor->SetGraphVariableBool(driven, true))
-            e.drove = true;
+        if (!e.drove && actor->GetGraphVariableBool(driven, on)) {
+            if (!on && actor->SetGraphVariableBool(driven, true))
+                e.drove = true;
+            else if (on && g_drivenWatch.erase(actor->GetFormID()))
+                e.drove = true;  // the one a lower action left to an attack: this one gives it back
+        }
         return;
     }
     LowerMotion::Clear(actor->GetFormID());
@@ -569,8 +589,48 @@ bool EndAction(RE::Actor* actor, int action, const char* why, float blend) {
     return true;
 }
 
+// Each frame (DrivenWatch above).
+void WatchDriven(float delta) {
+    static const RE::BSFixedString driven{"bAnimationDriven"};
+    for (auto it = g_drivenWatch.begin(); it != g_drivenWatch.end();) {
+        auto& w = it->second;
+        const auto owner = w.handle.get();
+        auto* actor = owner.get();
+        const auto* state = actor ? actor->AsActorState() : nullptr;
+        bool done = !actor || !state || !actor->Is3DLoaded() || actor->IsDead() || actor->IsInRagdollState() ||
+                    state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal;
+        PairedSession::Ticket ticket;
+        if (!done && (PairedSession::TryGetTicket(w.handle, ticket) || Actions::Busy(actor))) {
+            done = true;  // one of ours or a pair has it now: theirs to give back
+            logger::debug(
+                "[Part] {:08X} bAnimationDriven watch retired: an action of ours or a pair took over", it->first);
+        }
+        if (!done) {
+            w.left -= delta;
+            w.age += delta;
+            const bool attacking = state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone;
+            w.left = PostCancelTime::Left(w.left, w.age, attacking);
+            bool on = false;
+            if (!attacking) {
+                if (actor->GetGraphVariableBool(driven, on) && on) {
+                    actor->SetGraphVariableBool(driven, false);
+                    logger::debug(
+                        "[Part] {:08X} bAnimationDriven turned off: the attack after the lower action is over "
+                        "({:.2f}s)",
+                        it->first, w.age);
+                }
+                done = true;
+            } else
+                done = w.left <= 0.0f;
+        }
+        it = done ? g_drivenWatch.erase(it) : std::next(it);
+    }
+}
+
 void Update(float delta) {
-    if (g_entries.empty() || !(delta > 0.0f)) return;
+    if (!(delta > 0.0f)) return;
+    if (!g_drivenWatch.empty()) WatchDriven(delta);
+    if (g_entries.empty()) return;
     for (auto it = g_entries.begin(); it != g_entries.end();) {
         auto& e = it->second;
         auto actorPtr = e.handle.get();
@@ -728,6 +788,7 @@ void Reset() {
         EndAtOnce(id, actor && actor->Is3DLoaded() ? actor.get() : nullptr, e, "load");
     }
     g_entries.clear();
+    g_drivenWatch.clear();
     LowerMotion::Reset();
     UpperLayer::ClearStand();
     g_sprintGate.store(false);

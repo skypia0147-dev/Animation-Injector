@@ -33,7 +33,8 @@
 //   start     also refused while sneaking (the clip's standing legs would lift the crouch).
 //   movement  while it comes in and plays, bAnimationDriven is on and the actor moves by the clip's root motion
 //             (runtime/LowerMotion.h); as it starts to leave, both are given back (bAnimationDriven only if this turned
-//             it on) and the keys move the actor while the legs blend out. The upper layer's standing is off.
+//             it on; left to an attack that cut it, it is turned off once that attack is over) and the keys move the actor while
+//             the legs blend out. The upper layer's standing is off.
 //             Begun while moving, the locomotion below goes on as it was meanwhile and its moveStop is kept from the
 //             graph (runtime/MoveHold.h).
 //   footsteps the locomotion's foot events under its legs do not reach the actor's handling at weight 0.5 or more.
