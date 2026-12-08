@@ -383,7 +383,7 @@ The name is the event name of one of the race's attack data (`attackStart`, `att
 ```
 
 - `|seconds` is how long the value holds from the annotation. The example uses the left-hand data from 0.10 to 0.50 s of the clip and ends by itself at 0.50 s, with no off annotation. It counts game time: it does not run down while the game is paused, and runs slower in slow motion. Without it there is no time limit; with it, any of the ends below that comes first still ends it (it is "at most this long").
-- Put it before `HitFrame`: the engine and Precision read the value at the hit.
+- Put `AI.AttackDataOn` before the `HitFrame` and `AI.AttackDataOff` after it: the engine and Precision read the value at the hit.
 - It is over the action's `attack=`, and each one in a clip changes it again. For a right, left, right three-hit clip, put `AI.AttackDataOn|attackStartLeftHand|0.3` before the second hit; if the action's `attack=` is a right-hand value, it is back by the third hit.
 - It ends at whichever comes first: `AI.AttackDataOff`, the end of the clip that sent it, played through or cut short (no off annotation needed), its `|seconds` running out, or the engine starting a vanilla attack and changing the value. Then the action's `attack=` is back, or the value from before once the action has ended too.
 
