@@ -344,7 +344,7 @@ int main() {
 
         // 0.12.281: the registry holds the events' functions and what they act with; the numbers are the actions'.
         // 1.1.0: a registered function may hold numbers too, as its defaults for a sender whose action gives none
-        // (a clip another mod's action plays: For Honor in Skyrim - Kyoshin's special move in the MCO add-on's).
+        // (a clip another mod's action plays: For Honor in Skyrim - Kyoshin's special move in the NBTP - MCO's).
         {
             {
                 const auto r = Parse(

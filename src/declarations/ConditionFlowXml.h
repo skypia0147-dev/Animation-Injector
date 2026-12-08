@@ -1,6 +1,7 @@
 #pragma once
 #include "runtime/ConditionFlow.h"
 #include "core/GroundPolicy.h"
+#include "runtime/GameControls.h"
 #include <pugixml.hpp>
 #include <string>
 #include <string_view>
@@ -78,7 +79,10 @@ enum class Test {
     // 1.1.0. A graph variable of the subject (variable, type bool|int|float) compared (compare, value; a bool reads
     // 0 or 1). Every variable a check names is added to the third-person character graphs (runtime/GraphVariables.h),
     // so a clip's annotation (Payload Interpreter's @SGVI) can set it.
-    kGraphVariable
+    kGraphVariable,
+    // 12-08. Whether the player holds this game control now (control; HeldKeys). Not the player: false, an NPC
+    // holds no key. MCO's charge loop is entered only while the attack is still held.
+    kHeld
 };
 enum class EquippedType {
     kBow,
@@ -141,6 +145,8 @@ struct Predicate {
     std::string measure = "current";
     // kGraphVariable (1.1.0): its name and type ("bool", "int" or "float").
     std::string variable, variableType;
+    // held: the game control.
+    GameControl control = GameControl::kNone;
     float value = 0, upper = 0;
     // kPreviousAction: the action ids as written, their indices once every declaration is loaded
     // (runtime/ActionRegistry.cpp), the seconds since it ended (< 0 = any) and how it ended. kHitReceived: within.

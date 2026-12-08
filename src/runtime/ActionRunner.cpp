@@ -1258,7 +1258,7 @@ void ActionRunner::Update(float a_delta) {
         }
     }
     // An open Rotate window holds the turn for its whole span: a graph modifier that writes bAllowRotation false as it
-    // goes off is overruled (11-29: Precision's recoil lock, released 0.63 s into the MCO add-on's recoil, took the turn
+    // goes off is overruled (11-29: Precision's recoil lock, released 0.63 s into the NBTP - MCO's recoil, took the turn
     // with it until the action had left, so the camera stopped turning the body near the recoil's end).
     if (_rotateOn && _state == State::kActive && !Spec().rotationLocked) {
         if (auto* actor = Owner(); actor && actor->Is3DLoaded()) {

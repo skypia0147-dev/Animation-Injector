@@ -24,9 +24,13 @@ struct ActionLinkSpec {
     bool buffered = true;
     // bufferFrom="0.35" (1.1.0): a press (or an event) before its window opens counts only from this clip time
     // (seconds): one in the clip's first moments is dropped, such as the power event the engine sends 0.25 s after a
-    // held light press that already moved the chain on (MCO add-on, user rule 11-25). 0 = from the start.
+    // held light press that already moved the chain on (NBTP - MCO, user rule 11-25). 0 = from the start.
     float bufferFrom = 0.0f;
     bool closeRelativeToEnd = false;
+    // from="end-0.12" (12-08): the window opens that many seconds before the clip's end (the lap's, in a loop), as
+    // MCO's patch goes into its charge loop on a trigger 0.12 s before the power hit's end. An event or a press before
+    // it is buffered as for any later window.
+    bool openRelativeToEnd = false;
     // Charge (10-30): on="end" goes at the source's end (its Exit point) instead of exiting; on="release" goes once
     // its key is up while the window is open (key, gamepad, control; none: the key that started the action).
     bool onEnd = false, onRelease = false;

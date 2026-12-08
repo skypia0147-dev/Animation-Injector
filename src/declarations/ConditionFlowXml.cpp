@@ -31,7 +31,7 @@ void Shape(XML n, std::initializer_list<std::string_view> names, bool children =
 Predicate ReadPredicate(XML n) {
     Shape(n, {"kind", "not", "subject", "distance", "direction", "maxRise", "maxDrop", "maxSlope", "radius", "plugin",
                  "form", "keyword", "equals", "hand", "type", "state", "option", "compare", "measure", "value", "upper",
-                 "actions", "within", "ended", "events", "variable"});
+                 "actions", "within", "ended", "events", "variable", "control"});
     Predicate predicate;
     const auto test = Required(n, "kind");
     if (test == "air")
@@ -124,6 +124,8 @@ Predicate ReadPredicate(XML n) {
         predicate.test = Test::kFoot;
     else if (test == "graphVariable")
         predicate.test = Test::kGraphVariable;
+    else if (test == "held")
+        predicate.test = Test::kHeld;
     else
         Fail(n, "unsupported condition " + test);
     const auto oneOf = [&](const std::string& s, std::initializer_list<std::string_view> choices) {
@@ -330,8 +332,14 @@ Predicate ReadPredicate(XML n) {
     // A roll, the world's hour, weather or global, the player's own movement keys, or the room where the actor
     // stands: the same whoever is asked, so a partner subject would only fail when there is no partner.
     if (predicate.subject != Subject::kSelf &&
-        oneOf(test, {"chance", "gameHour", "weather", "global", "movementDirection", "space", "ground", "heldTime"}))
+        oneOf(test, {"chance", "gameHour", "weather", "global", "movementDirection", "space", "ground", "heldTime", "held"}))
         Fail(n, test + " has no subject");
+    // A held check's game control (12-08): what the game calls the input, so it follows the player's bindings.
+    if (test == "held") {
+        predicate.control = ParseGameControl(Required(n, "control"));
+        if (predicate.control == GameControl::kNone) Fail(n, "invalid control");
+    } else if (n.attribute("control"))
+        Fail(n, "control requires held");
     // A keyword check names its keyword by editor ID or by plugin and form, one or the other.
     const bool keywordTest = oneOf(test, {"equippedKeyword", "wornKeyword", "keyword"});
     if (n.attribute("keyword") && !keywordTest) Fail(n, "keyword requires a keyword condition");

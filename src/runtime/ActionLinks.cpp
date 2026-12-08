@@ -210,6 +210,11 @@ const RE::BSFixedString& Driven() {
     static RE::BSFixedString name("bAnimationDriven");
     return name;
 }
+// Whether a window is open as its source starts: no opening event, and no opening time after the start (an
+// end-based one, from="end-0.12", waits for the clip's length, 12-08).
+bool OpenFromStart(const ActionLinkSpec& spec) {
+    return spec.openEvent.empty() && !spec.openRelativeToEnd && spec.openAt <= 0;
+}
 // Whether an on="release" transition's key is still down (runtime/HeldKeys.h): its own key, pad button or game
 // control, else the key that started the player's action. No key at all counts as released.
 bool KeyHeld(const ActionLinkSpec& spec) {
@@ -247,7 +252,7 @@ void Begin(RE::ActorHandle actor, int action, bool paired, bool player, RE::Acto
             w.event = RE::BSFixedString(spec.event.c_str());
             w.open = RE::BSFixedString(spec.openEvent.c_str());
             w.close = RE::BSFixedString(spec.closeEvent.c_str());
-            w.opened = spec.openEvent.empty() && spec.openAt <= 0;
+            w.opened = OpenFromStart(spec);
             entry.windows.push_back(std::move(w));
             continue;
         }
@@ -279,7 +284,7 @@ void Begin(RE::ActorHandle actor, int action, bool paired, bool player, RE::Acto
         w.event = RE::BSFixedString(spec.event.c_str());
         w.open = RE::BSFixedString(spec.openEvent.c_str());
         w.close = RE::BSFixedString(spec.closeEvent.c_str());
-        w.opened = spec.openEvent.empty() && spec.openAt <= 0;
+        w.opened = OpenFromStart(spec);
         entry.windows.push_back(std::move(w));
     }
     entries.push_back(std::move(entry));
@@ -337,7 +342,7 @@ void ObserveTime(RE::ActorHandle actor, int action, float time, float duration) 
             if (time + 1e-4f < e.time)
                 for (auto& w : e.windows) {
                     w.closed = w.pressed = w.npcAsked = false;
-                    w.opened = w.spec.openEvent.empty() && w.spec.openAt <= 0;
+                    w.opened = OpenFromStart(w.spec);
                     w.moveBuffered = -1;
                 }
             e.time = time;
@@ -482,7 +487,10 @@ void Update(float delta) {
                     w.closed = true;
                     w.pressed = false;
                 }
-                if (w.spec.openAt >= 0 && e.time >= w.spec.openAt && !w.closed) w.opened = true;
+                const float open = w.spec.openRelativeToEnd
+                                       ? (e.duration > 0 ? std::max(0.0f, e.duration - w.spec.openAt) : -1.0f)
+                                       : w.spec.openAt;
+                if (w.spec.openAt >= 0 && open >= 0 && e.time >= open && !w.closed) w.opened = true;
                 // Charge (10-30): the end reached, or the key up while the window is open. "Up" is a state, not a
                 // moment: a key let go before the window opened goes the moment it opens.
                 if (w.opened && !w.closed && !w.pressed &&

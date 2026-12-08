@@ -101,6 +101,8 @@ G 키(패드 RB)를 누르면 구르기 HKX를 재생합니다.
 
 **시각 쓰는 법**: `0.4`(클립 시작부터 초), `end`(클립 끝), `end-0.1`(끝 0.1초 전), `event:이름`(HKX 주석 이벤트가 오는 순간).
 
+`<Transition>`의 `from`도 끝 기준으로 쓸 수 있습니다(1.1.8). 이때 `until`은 그보다 뒤의 끝 기준 시각이거나 생략(클립 끝)입니다. 예: MCO 차지 공격은 `<Transition to="PowerLoop1" event="MCO_ChargedAttack" from="end-0.12"/>`. 클립에 `MCO_ChargedAttack` 주석이 있는 강공격만 끝 0.12초 전에 루프로 넘어가고, 주석이 없는 강공격은 그대로 끝납니다(구간 전에 온 이벤트는 선입력으로 기억).
+
 ## 조건으로 고르기
 
 질주 키를 누르면 이동 방향에 따라 다른 회피를 합니다. 무기를 뽑았고 스태미나가 10 이상일 때만 합니다.
@@ -166,9 +168,10 @@ G 키(패드 RB)를 누르면 구르기 HKX를 재생합니다.
 | `foot` | `option="left\|right"` | 마지막으로 땅에 닿은 발이 왼발·오른발일 때(이동 애니메이션의 `FootLeft`·`FootRight` 중 나중에 온 것, 속도와 상관없음). 멈출 때 발에 맞는 정지 동작: `<Start event="moveStop"><Check kind="actorType" option="player"/><Row to="StopLeft"><Check kind="foot" option="left"/></Row><False to="StopRight"/></Start>` |
 | `gameHour` | `compare` `value` | 게임 시각 비교 |
 | `heldTime` | `compare` `value` | 이 동작을 시작한 키를 누르고 있던 시간(초). 차지 종료 전환이 고를 때는 누른 순간부터 뗀 순간까지. 플레이어만(NPC는 판정 불가) |
+| `held` | `control` | 그 게임 동작(`rightAttack` 등, 전환의 `control`과 같은 이름)에 묶인 키를 지금 누르고 있는지(1.1.8). 플레이어가 바꾼 키·게임패드를 따라감. 플레이어가 아니면 거짓. 예: MCO 차지는 공격을 아직 누르고 있을 때만 루프로 `<Row to="PowerLoop1"><Check kind="held" control="rightAttack"/></Row>` |
 | `space` | `distance` `direction="selfForward\|selfBack\|selfLeft\|selfRight"` | 그 방향에 그만큼 빈 공간이 있을 때 |
 | `distance` | `compare` `value`; `measure="reach"`(1.1.0) | 상대(partner)와의 거리. `measure="reach"`면 무기 길이를 넘어선 거리(거리 − 이 액터의 공격 거리 − 상대의 반경)라 0은 상대가 무기 끝에 닿는 거리, 0보다 작으면 이미 닿는 거리입니다. 숫자 하나로 단검과 대검에 모두 맞습니다. 상대가 있는 시작·전환에서만(페어, 전투 대상 시작, `on="npc"` 전환, 전투 시작) |
-| `graphVariable` | `variable="이름"` `type="bool\|int\|float"` `compare` `value` | 그 액터의 그래프 변수 비교(1.1.0, bool은 0·1). 조건이 쓰는 변수는 런타임이 3인칭 캐릭터 그래프에 넣으므로 비헤이비어 패치가 없어도 HKX 주석(Payload Interpreter `@SGVI\|이름\|값` 등)이 값을 쓸 수 있습니다. 이미 있는 변수(그 비헤이비어 모드가 만든 것)는 그대로 씁니다. `compare="exists"`(값 없음)는 값 대신 그 변수가 그래프에 있는지 봅니다. 이 검사가 쓰는 변수는 그래프에 넣지 않으므로 비헤이비어 패치가 설치됐는지 알 수 있습니다(하위 비헤이비어의 변수도 찾습니다). 예: MCO 애드온은 `<Check kind="graphVariable" variable="MCO_BlendLength" type="float" compare="exists" not="true"/>`로 MCO의 Nemesis 패치가 있으면 시작하지 않습니다. 같은 변수를 다른 파일이 값으로 비교하면 런타임이 넣으므로 늘 있음이 됩니다 |
+| `graphVariable` | `variable="이름"` `type="bool\|int\|float"` `compare` `value` | 그 액터의 그래프 변수 비교(1.1.0, bool은 0·1). 조건이 쓰는 변수는 런타임이 3인칭 캐릭터 그래프에 넣으므로 비헤이비어 패치가 없어도 HKX 주석(Payload Interpreter `@SGVI\|이름\|값` 등)이 값을 쓸 수 있습니다. 이미 있는 변수(그 비헤이비어 모드가 만든 것)는 그대로 씁니다. `compare="exists"`(값 없음)는 값 대신 그 변수가 그래프에 있는지 봅니다. 이 검사가 쓰는 변수는 그래프에 넣지 않으므로 비헤이비어 패치가 설치됐는지 알 수 있습니다(하위 비헤이비어의 변수도 찾습니다). 예: NBTP - MCO는 `<Check kind="graphVariable" variable="MCO_BlendLength" type="float" compare="exists" not="true"/>`로 MCO의 Nemesis 패치가 있으면 시작하지 않습니다. 같은 변수를 다른 파일이 값으로 비교하면 런타임이 넣으므로 늘 있음이 됩니다 |
 
 `compare`는 `lt`(작다) `le`(작거나 같다) `eq`(같다) `ge`(크거나 같다) `gt`(크다) `range`(`value`~`upper` 사이)입니다.
 
@@ -638,7 +641,7 @@ OAR 하위 모드 `config.json`(그 폴더에 바꿀 이동 HKX를 같은 이름
 - 이벤트 시작은 그 이벤트를 보낸 액터 본인에게 재생합니다(플레이어든 NPC든). 한쪽만 쓰려면 시작에 공통 조건 `<Check kind="actorType" option="player"/>`(또는 `npc`)을 겁니다. 1.1.0까지의 `actor` 속성은 읽고 무시합니다(둘 다).
 - 바닐라 동작을 바꾸려면 그 이벤트로 시작하고 같은 이벤트를 `block`에 씁니다. 예: 막았을 때 `<Start event="blockHitStart" block="blockHitStart" to="…">`. 시작할 수 있을 때만 바닐라 그래프에 그 이벤트가 가지 않고 이 동작이 재생됩니다(`chance` 조건이 있으면 막지 않음). NPC가 보낸 이벤트도 같습니다. `<Action block="…">`은 그 동작이 재생되는 동안 막고, 키·조작 시작의 `block`은 플레이어에게만 적용됩니다.
 - 재생 중인 동작에 같은 이벤트의 `<Transition event>`가 있으면 그 이벤트는 전환이 받고, 같은 이벤트의 `<Start>`는 시작하지 않습니다(키와 같은 규칙). 구간이 열리기 전이면 선입력으로 기억했다가 열릴 때 전환하고, 닫힌 뒤에는 아무것도 하지 않습니다. 예: 막기 피격 동작 안의 `<Transition event="blockHitStart" from="0.1">`로 연속 막기.
-- 조건에 `subject="partner"`를 붙이면 상대를 검사합니다. 누구를 검사해도 같은 조건(`chance` `gameHour` `weather` `global` `movementDirection` `space` `ground` `heldTime`)에는 붙일 수 없습니다.
+- 조건에 `subject="partner"`를 붙이면 상대를 검사합니다. 누구를 검사해도 같은 조건(`chance` `gameHour` `weather` `global` `movementDirection` `space` `ground` `heldTime` `held`)에는 붙일 수 없습니다.
 - 페어는 기본으로 3인칭에서 재생됩니다(1인칭에서 시작하면 3인칭으로 바뀌었다가 끝나면 돌아옵니다). `<Pair view="both">`이고 1인칭 HKX(`_1stPerson` 아래 같은 경로)가 있으면, 플레이어가 1인칭일 때 1인칭으로 재생합니다. `view="first"`는 1인칭에서만 시작하는 페어로, 1인칭 HKX 하나만 있으면 됩니다(페어 HKX에 두 역할이 다 들어 있어 상대도 그 파일로 재생합니다. 없으면 시작하지 않음). `both`는 3인칭 HKX와 1인칭 HKX가 둘 다 필요합니다. 운반은 3인칭만 됩니다. 재생 중 한쪽이 죽거나 래그돌이 되면 페어는 끝납니다. 단, 페어가 스스로 상대를 놓아준 경우는 예외입니다. 페어 HKX의 `2_KillActor` 주석이 상대를 죽였거나(1.0.8 이상), 페어 자신의 래그돌 기능(상대의 `op="ragdoll"` 이벤트·시각 기능)이 상대를 날린 경우(1.1.7 이상)에는 바닐라 킬무브처럼 상대만 애니메이션에서 빠지고, 시작한 쪽은 자기 클립을 끝까지 재생합니다. 그 뒤의 `NPCEndAnimatedCamera`·`NPCPairEnd`나 무기 `show` 같은 주석도 그대로 옵니다. 페어 밖에서 맞아 래그돌이 되면 예전처럼 끝납니다. 페어 안의 무적·경직 저항 등은 `<Do at op="iframeOn">`처럼 시각 기능으로 씁니다.
 
 ### 운반 래그돌

@@ -14,7 +14,7 @@
 //   PIE.@CAMSHAKE|0.5|0.3           shake the camera (strength, seconds)
 // The engine splits such an annotation at its first '.' into the event "PIE" and the payload, as it does for the
 // runtime's own "AI" commands (runtime/AnnotationCommands.h). With these three handled here, a moveset whose clips
-// use nothing else of Payload Interpreter plays without it: the MCO add-on reads the variables the clips set.
+// use nothing else of Payload Interpreter plays without it: the NBTP - MCO reads the variables the clips set.
 //
 // Payload Interpreter itself is left alone. When its DLL is loaded the runtime does nothing with "PIE": every
 // command runs once, by its owner. Its other commands and a mod's own macros ("PIE.$Name") are not handled here;

@@ -279,6 +279,26 @@ int main() {
     ActionLinks::ObserveTime({1}, 0, .6f, 2);
     ActionLinks::Update(.01f);
     assert(runners[1][1].starts == 1);
+    // An end-based from (12-08, NBTP - MCO's charge: from="end-0.12"): an event before it waits, it goes once the clip
+    // time reaches 0.12 s before the end. Closed at the start, though openAt is not after it.
+    Setup("", false);
+    specs[0].clips = {0};
+    specs[1].clips = {0};
+    specs[0].links[0].key = 0;
+    specs[0].links[0].event = "MCO_ChargedAttack";
+    specs[0].links[0].openAt = .12f;
+    specs[0].links[0].openRelativeToEnd = true;
+    ActionLinks::Begin({1}, 0, false, true);
+    assert(ActionLinks::ClaimsEvent({1}, RE::BSFixedString("MCO_ChargedAttack")));
+    ActionLinks::ObserveTime({1}, 0, .2f, 2);
+    ActionLinks::ObserveEvent({1}, RE::BSFixedString("MCO_ChargedAttack"));
+    ActionLinks::Update(.01f);
+    ActionLinks::ObserveTime({1}, 0, 1.8f, 2);
+    ActionLinks::Update(.01f);
+    assert(runners[1][1].starts == 0);
+    ActionLinks::ObserveTime({1}, 0, 1.9f, 2);
+    ActionLinks::Update(.01f);
+    assert(runners[1][1].starts == 1);
     // Rapid G presses remain owned by stage 2 after stage 1 retires.
     Setup("", false);
     for (int i = 0; i < 3; ++i) {

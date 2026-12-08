@@ -978,12 +978,17 @@ struct Compiler {
         // from: the clip start unless written; until: the clip end unless written.
         WindowTimes out;
         out.mode = get(n, "buffer", "true") == "true" ? "buffered" : "window";
-        out.open = time(n, "from", Basis::Seconds, "0");
+        out.open = time(n, "from", Basis::Either, "0");
         out.close = time(n, "until", Basis::Either, "end");
         out.timed = true;
         auto a = get(n, "from", "0"), b = get(n, "until", "end");
-        if (!a.starts_with("event:") && !b.starts_with("event:") && !b.starts_with("end") &&
-            numeric(n, a) >= numeric(n, b))
+        // An end-based from (12-08) closes at an end-based time after it, or at the end.
+        const auto beforeEnd = [&](const std::string& s) { return s == "end" ? 0.0 : numeric(n, s.substr(4)); };
+        if (a.starts_with("end")) {
+            if (!b.starts_with("end")) fail(n, "An end-based from needs an end-based until (or none)");
+            if (beforeEnd(a) <= beforeEnd(b)) fail(n, "Open must come before close");
+        } else if (!a.starts_with("event:") && !b.starts_with("event:") && !b.starts_with("end") &&
+                   numeric(n, a) >= numeric(n, b))
             fail(n, "Open must come before close");
         return out;
     }
@@ -1522,10 +1527,8 @@ struct Compiler {
                 bool relative;
                 at = -1;
                 if (ParseAt(text.c_str(), value, relative) && std::isfinite(value)) {
-                    if (!relative || close) {
-                        at = value;
-                        if (relative) next.closeRelativeToEnd = true;
-                    }
+                    at = value;
+                    if (relative) (close ? next.closeRelativeToEnd : next.openRelativeToEnd) = true;
                 } else
                     event = text;
             };

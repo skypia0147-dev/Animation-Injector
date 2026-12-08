@@ -186,6 +186,11 @@ int wmain(int argc, wchar_t** argv) {
         Check(Valid(Start("key='G'", "<Check kind='heldTime' compare='ge' value='1.5'/>")), "held time accepted");
         Check(!Valid(Start("key='G'", "<Check kind='heldTime' subject='partner' compare='ge' value='1.5'/>")),
             "held time has no subject");
+        Check(Valid(Start("key='G'", "<Check kind='held' control='rightAttack'/>")), "a held control accepted");
+        for (const auto& bad : {"<Check kind='held'/>", "<Check kind='held' control='attack'/>",
+                 "<Check kind='held' control='rightAttack' subject='partner'/>",
+                 "<Check kind='alive' control='rightAttack'/>"})
+            Check(!Valid(Start("key='G'", bad)), "a held check without its control, or a control elsewhere");
         Check(Valid("<AnimationSet version='6' id='Test'><Action id='A' clip='a.hkx' block='A'/></AnimationSet>"),
             "an action keeps its while-playing block");
         // Motion is the HKX's AMR annotations only (0.12.231): there is no motion syntax.

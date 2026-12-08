@@ -2,6 +2,7 @@
 #include "runtime/ExtendedConditions.h"
 #include "runtime/ActionHistory.h"
 #include "runtime/HitHistory.h"
+#include "runtime/HeldKeys.h"
 #include "runtime/EventHistory.h"
 #include "runtime/ResourceCost.h"
 #include "runtime/LyingSide.h"
@@ -166,6 +167,11 @@ ConditionFlow::Value Evaluate(const ConditionFlowXml::Predicate& p, RE::Actor* s
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || subject != player || !request.heldCaptured || request.heldTime < 0) return Value::kUnavailable;
         return numeric(request.heldTime);
+    }
+    case Test::kHeld: {
+        // The player's game control held now (12-08); anyone else holds none.
+        if (!subject->IsPlayerRef()) return Value::kFalse;
+        return boolean(HeldKeys::Get().Held({HeldKeys::Source::kControl, static_cast<std::uint32_t>(p.control)}));
     }
     case Test::kMovementDirection: {
         auto* player = RE::PlayerCharacter::GetSingleton();

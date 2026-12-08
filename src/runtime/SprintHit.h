@@ -2,7 +2,7 @@
 
 // Critical Charge and Great Critical Charge read IsSprinting at the hit (their PERK conditions: the Forward attack
 // type and IsSprinting == 1). An action plays outside the vanilla sprint state, and the engine turns sprinting off
-// as it starts (11-30: 0.004 s after the MCO add-on's sprint power attack began), so those perks never applied.
+// as it starts (11-30: 0.004 s after the NBTP - MCO's sprint power attack began), so those perks never applied.
 // While a hit is calculated (HitData::Populate), an attacker whose running action started while it sprinted counts
 // as sprinting; the flag goes back the moment the calculation returns, so movement, stamina, the graph and the
 // camera never see it.
