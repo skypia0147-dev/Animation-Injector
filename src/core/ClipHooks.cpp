@@ -14,6 +14,7 @@
 #include "runtime/ActionRegistry.h"
 #include "runtime/ActionRunner.h"
 #include "runtime/ClipWindows.h"
+#include "runtime/PartRunner.h"
 #include "Settings.h"
 #include "runtime/PairedSession.h"
 #include "runtime/Carry.h"
@@ -117,6 +118,8 @@ struct Activate {
         // A part layer's clip (body=, core/UpperLayer.h): its length, for the runner's exit time.
         if (auto* ac = a_this->animationControl.get(); ac && ac->binding && ac->binding->animation.get())
             UpperLayer::OnClipActivated(a_this, ac->binding->animation.get());
+        // Another state's clip under a lower action ends it (runtime/PartRunner.h ForeignClip).
+        if (!ours) PartRunner::ForeignClip(ActorForContext(a_ctx), a_this);
         if (!ours || Actions::Spec(action).paired.enabled) return;
         float dur = 0.0f;
         bool moves = false;

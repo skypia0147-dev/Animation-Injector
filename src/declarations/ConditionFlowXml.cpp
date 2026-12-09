@@ -332,7 +332,8 @@ Predicate ReadPredicate(XML n) {
     // A roll, the world's hour, weather or global, the player's own movement keys, or the room where the actor
     // stands: the same whoever is asked, so a partner subject would only fail when there is no partner.
     if (predicate.subject != Subject::kSelf &&
-        oneOf(test, {"chance", "gameHour", "weather", "global", "movementDirection", "space", "ground", "heldTime", "held"}))
+        oneOf(test,
+            {"chance", "gameHour", "weather", "global", "movementDirection", "space", "ground", "heldTime", "held"}))
         Fail(n, test + " has no subject");
     // A held check's game control (12-08): what the game calls the input, so it follows the player's bindings.
     if (test == "held") {

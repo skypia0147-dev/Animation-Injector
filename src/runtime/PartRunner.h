@@ -26,6 +26,9 @@
 //   end     w eases 1 -> 0 over the exit blend (default 0.3 s); the action's cooldown starts as it begins to leave.
 //   interrupted (exit blend): attack, block, weapon draw or sheathe, spell cast, in the air, sprint start, a
 //           full-body action of ours, ragdoll / knocked / sitting / mounted / swimming / killmove / pair.
+//           A lower action also when a clip not ours starts in the actor's graph to play once (ForeignClip, 12-09
+//           Nexus report: a DMCO dodge during the forward-to-back turn played on the turn's legs, in place): the graph
+//           left its locomotion for another state, whatever mod put it there. Its exit blend is cut to 0.2 s.
 //           At once (w 0): death, the 3D unloaded, the player in first person.
 //   load    Reset: every runner ends at once.
 //
@@ -74,5 +77,9 @@ void Clips(RE::Actor* actor, std::vector<int>& out);
 int Queued(RE::Actor* actor, int layer);
 // The sprint button hook (the gate above). Plugin load.
 void Install();
+// hkbClipGenerator Activate of a clip that is not one of our actions' (core/ClipHooks.cpp), after it activated. Noted
+// for the next Update only while a lower action plays somewhere; a clip whose name starts with AI_ (our nodes) is
+// skipped. Any thread.
+void ForeignClip(RE::Actor* actor, const RE::hkbClipGenerator* clip);
 
 }  // namespace AnimationInjector::PartRunner

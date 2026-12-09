@@ -12,8 +12,11 @@
 #include "runtime/Signals.h"
 
 #include <array>
+#include <atomic>
 #include <limits>
+#include <mutex>
 #include <numbers>
+#include <string>
 #include <unordered_map>
 
 namespace AnimationInjector::PartRunner {
@@ -89,6 +92,20 @@ std::unordered_map<RE::FormID, DrivenWatch> g_drivenWatch;  // main thread
 // The player's sprint, stopped by a part action's start: the held sprint key's repeats are kept from the sprint
 // handler until the key goes up or is pressed again (core: SprintHandler::ProcessButton).
 std::atomic_bool g_sprintGate{false};
+
+// Clips not ours that started while a lower action played (ForeignClip), noted on the animation threads and taken by
+// the next Update. `once`: the clip plays once (another state's, a dodge or a stagger), not a locomotion loop.
+struct ForeignStart {
+    RE::FormID id;
+    std::string clip;
+    bool once;
+};
+std::mutex g_foreignLock;
+std::vector<ForeignStart> g_foreign;  // g_foreignLock
+// Whether some actor's lower layer comes in or plays (Update, Begin): ForeignClip notes nothing otherwise.
+std::atomic_bool g_lowerPlays{false};
+// A lower action cut by another state's clip blends out at most this long (seconds): its legs over the new state's.
+constexpr float kForeignBlend = 0.2f;
 
 bool Active(const Layer& l) { return l.phase == Phase::kIn || l.phase == Phase::kPlay; }
 
@@ -294,6 +311,7 @@ void Begin(RE::Actor* actor, Entry& e, std::size_t layer, int action) {
     WriteClip(actor, layer, l.slot, UpperLayer::ClipIndex(action));
     ActionLinks::Begin(e.handle, action, false, e.player);
     if (Signals::SignalOf(action) >= 0) Signals::Touch(actor);
+    if (layer == kLowerLayer) g_lowerPlays.store(true, std::memory_order_relaxed);
     const auto& spec = Actions::Spec(action);
     logger::info("[Part] {:08X} {} '{}' begins (enter {:.2f}s, exit {:.2f}s{})", actor->GetFormID(),
         BodyPartName(spec.body), spec.id, l.blendIn, l.blendOut, spec.loop.enabled ? ", loop" : "");
@@ -630,7 +648,20 @@ void WatchDriven(float delta) {
 void Update(float delta) {
     if (!(delta > 0.0f)) return;
     if (!g_drivenWatch.empty()) WatchDriven(delta);
-    if (g_entries.empty()) return;
+    static std::vector<ForeignStart> foreign;  // main thread: the notes taken this frame
+    foreign.clear();
+    if (g_lowerPlays.load(std::memory_order_relaxed)) {
+        std::lock_guard guard(g_foreignLock);
+        foreign.swap(g_foreign);
+    }
+    for (const auto& f : foreign)
+        logger::debug(
+            "[Part] {:08X} clip '{}' started under a lower action ({})", f.id, f.clip, f.once ? "plays once" : "loops");
+    if (g_entries.empty()) {
+        g_lowerPlays.store(false, std::memory_order_relaxed);
+        return;
+    }
+    bool lowerPlays = false;
     for (auto it = g_entries.begin(); it != g_entries.end();) {
         auto& e = it->second;
         auto actorPtr = e.handle.get();
@@ -666,6 +697,17 @@ void Update(float delta) {
         const bool sprinting = state && state->IsSprinting();
         if (!why && sprinting && !e.wasSprinting) why = "sprint start";
         e.wasSprinting = sprinting;
+        // Another state's clip under the lower action (ForeignClip): the graph left its locomotion. Only the lower
+        // layer ends; it blends out fast so that its legs do not stay over the new state's.
+        if (auto& lower = e.layers[kLowerLayer]; !why && Active(lower)) {
+            for (const auto& f : foreign) {
+                if (f.id != it->first || !f.once) continue;
+                const std::string reason = std::format("another state's clip '{}' started", f.clip);
+                lower.blendOut = std::min(lower.blendOut, kForeignBlend);
+                BeginOut(e, lower, reason.c_str(), actor);
+                break;
+            }
+        }
         for (std::size_t i = 0; i < kBodyLayers; ++i) {
             auto& l = e.layers[i];
             if (why && Active(l)) BeginOut(e, l, why, actor);
@@ -772,8 +814,22 @@ void Update(float delta) {
         DriveLower(actor, e, delta);
         UpdateStand(actor, e, delta);
         UpdateAim(actor, e, delta);
+        if (Active(e.layers[kLowerLayer])) lowerPlays = true;
         ++it;
     }
+    if (!lowerPlays && g_lowerPlays.exchange(false, std::memory_order_relaxed)) {
+        std::lock_guard guard(g_foreignLock);
+        g_foreign.clear();
+    }
+}
+
+void ForeignClip(RE::Actor* actor, const RE::hkbClipGenerator* clip) {
+    if (!g_lowerPlays.load(std::memory_order_relaxed) || !actor || !clip) return;
+    const char* name = clip->name.c_str();
+    if (!name || _strnicmp(name, "AI_", 3) == 0) return;
+    const bool once = clip->mode == RE::hkbClipGenerator::PlaybackMode::kModeSinglePlay;
+    std::lock_guard guard(g_foreignLock);
+    g_foreign.push_back({actor->GetFormID(), name, once});
 }
 
 void End(RE::Actor* actor, int layer, const char* why) {
@@ -792,6 +848,11 @@ void Reset() {
     LowerMotion::Reset();
     UpperLayer::ClearStand();
     g_sprintGate.store(false);
+    g_lowerPlays.store(false);
+    {
+        std::lock_guard guard(g_foreignLock);
+        g_foreign.clear();
+    }
 }
 
 bool Running(RE::Actor* actor, int layer) {
