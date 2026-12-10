@@ -45,8 +45,9 @@ public:
     bool ExitForLink();
     // Direct ordinary handoff; source slots transfer only on destination activation.
     bool RequestLinked(ActionRunner& source, const RE::BSFixedString& groundEvent, const RE::BSFixedString& airEvent);
-    // A transition into this same action (10-31): the graph's self-transition restarts the clip with the link's blend
-    // and the run starts over (its timed features, cost and windows) without leaving the action. Main thread.
+    // A transition into this same action (10-31): the run starts over (its timed features, cost and windows) without
+    // leaving the action. The graph plays the clip again in the action's other state (12-10, core/GraphInjector.cpp
+    // twin states), so the clip activates anew and Open Animation Replacer picks its file again. Main thread.
     bool RestartLinked(const RE::BSFixedString& groundEvent, const RE::BSFixedString& airEvent);
 
     // Validate destination conditions before interrupting the source action.
@@ -163,6 +164,9 @@ private:
     // An empty optional clip's exit (EndEmpty), sent each frame until the graph takes it: at the clip's activation the
     // graph is still entering the state and refuses it (11-27 in-game: it went only at the 3 s safety exit).
     bool _emptyExit = false;
+    // Deactivations of this action's clip that only mean a restart (RestartLinked): the state left blends out while the
+    // other state plays the clip again. Both copies are one clip name, so they are counted, not told apart.
+    int _restartedClipExits = 0;
     // In its Rotate window the player turns as TDM's setting would (runtime/TdmTurn.h); true when it turned.
     bool TurnLikeTdm(float a_delta);
     void MeasureSteer();

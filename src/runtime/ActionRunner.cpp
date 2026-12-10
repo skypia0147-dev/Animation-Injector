@@ -198,12 +198,14 @@ bool ActionRunner::RestartLinked(const RE::BSFixedString& ground, const RE::BSFi
     if (_state != State::kActive || _exitSent || _linkSource >= 0 || _linkTarget >= 0 || Spec().paired.enabled ||
         Spec().clips.size() != 1 || !p || !p->Is3DLoaded() || p->IsDead())
         return false;
-    // The engine restarts the clip without deactivating or activating it (in-game 10-31): the run starts over here.
+    // The run starts over here. The graph moves to the action's other state (12-10): the clip there activates and the
+    // one left deactivates once it has blended out, which is no end of the action.
     ApplySpeedStart(p);
     if (!p->NotifyAnimationGraph(_startedInAir ? air : ground)) {
         logger::debug("[{}] SelfLink: notify refused; plays on", Spec().id);
         return false;
     }
+    ++_restartedClipExits;
     RestoreSlots();
     _elapsed = 0.0f;
     _carryReleaseDue = false;
@@ -1029,6 +1031,12 @@ float ActionRunner::SafetyTime() const noexcept {
 
 void ActionRunner::OnClipDeactivated(int a_variant) {
     if (InterruptIfUnavailable()) return;
+    // The state a restart left (RestartLinked): the clip plays on in the other one.
+    if (_restartedClipExits > 0 && _state != State::kIdle && a_variant == _variant) {
+        --_restartedClipExits;
+        logger::debug("[{}] SelfLink: the state left deactivated at {:.2f}s; plays on", Spec().id, _elapsed);
+        return;
+    }
     if (_state == State::kBlendingOut) {
         if (a_variant != _variant) return;
         if (_linkRetirement.Deactivate()) Finish();
@@ -1483,6 +1491,7 @@ void ActionRunner::TraceMotionOutput(float time, const RE::NiPoint3& translation
 
 void ActionRunner::Finish() {
     ++_playbackSerial;
+    _restartedClipExits = 0;
     // Deactivation can reassert the source mode after the last runner update.
     // Revalidate ownership before the final handoff, including synchronous exits.
     MaintainRecoveryMovement();

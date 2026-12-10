@@ -156,7 +156,8 @@ RE::hkReferencedObject* SharedLinkEffect(const RE::hkReferencedObject* a_templat
 // EVENT_MODE_IGNORE_FROM_GENERATOR = 2). The clip left behind plays on through the blend, and its annotations would
 // reach the action that has just begun: 12-06 MCO AMCO, Attack1's MCO_WinClose/MCO_Recovery came 0.26 s into Attack2
 // (weaponSpeedMult 1.2 brought them inside the 0.3 s blend), closing its combo window, or ending it at once with a
-// movement key held. A link into itself keeps PROCESS_ALL (1): there the clip left and the clip begun are one node.
+// movement key held. A link into itself inside one state keeps PROCESS_ALL (1): there the clip left and the clip begun
+// are one node. Since 12-10 every link into itself goes to the action's other state (SelfLinked) and ignores them too.
 int LinkEventMode(bool a_self) { return a_self ? 1 : 2; }
 
 float EffectSeconds(const RE::hkReferencedObject* a_effect) {
@@ -873,10 +874,47 @@ std::size_t CountNodes(RE::hkbNode* root) {
 }
 // The most nodes one action can make in a character graph: per clip its clip, a sync clip and a recovery effect;
 // the action's enter, exit and air-route effects; one shared effect per incoming link at most.
+// An action with a transition into itself (12-10): its clip plays in two states, and each restart moves to the other
+// one, as MCO's duplicate attack states do. Restarted inside one state (Havok's echo) the clip never activated again,
+// so Open Animation Replacer kept the file it picked at the first activation: a moveset's back power attack chained
+// into itself played on as the back one with no key held (12-10 report, FHIS Warden 8075003 / 8075000).
+bool SelfLinked(int a_action) {
+    const auto& spec = Actions::Spec(a_action);
+    if (spec.paired.enabled || spec.clips.size() != 1) return false;
+    const auto& links = Actions::IncomingLinks(a_action);
+    return std::any_of(links.begin(), links.end(), [&](const auto& link) { return link.first == a_action; });
+}
+// The second state's clip triggers: the first's, as they are.
+RE::hkbClipTriggerArray* CopyTriggers(const RE::hkbClipTriggerArray* a_source) {
+    std::vector<TriggerDef> defs;
+    if (a_source)
+        for (const auto& t : a_source->triggers)
+            defs.push_back({t.localTime, static_cast<std::int32_t>(t.event.id), t.relativeToEndOfClip,
+                t.event.payload.get(), t.acyclic});
+    return MakeTriggerArray(defs);
+}
+// The second state's clip: the first's name (the engine's motion data and the clip index find it by name), file,
+// binding, triggers and play mode. Its variable bindings are the caller's.
+RE::hkbClipGenerator* TwinClip(const RE::hkbClipGenerator* a_clip, const ClipVariant& a_variant,
+    std::uint16_t a_binding, const RE::hkbNode* a_template, bool a_convert) {
+    auto* twin = MakeClip(a_variant.clipName.c_str(), a_variant.file.c_str(), a_binding,
+        CopyTriggers(a_clip->triggers.get()), a_template, a_convert);
+    if (twin) twin->mode = a_clip->mode;
+    return twin;
+}
+// A restart's way between the two states: on the link's event, each state to the other.
+void LinkTwins(TransitionInfoArrayLayout* a_first, std::int32_t a_firstId, TransitionInfoArrayLayout* a_second,
+    std::int32_t a_secondId, int a_event, RE::hkReferencedObject* a_effect, std::int16_t a_priority = 0) {
+    TransitionInfo t{};
+    FillTransition(t, a_event, a_secondId, a_effect, TransitionInfo::kDisableCondition, a_priority);
+    a_first->transitions.push_back(t);
+    FillTransition(t, a_event, a_firstId, a_effect, TransitionInfo::kDisableCondition, a_priority);
+    a_second->transitions.push_back(t);
+}
 std::size_t NodeReserve(int a_action) {
     const auto& spec = Actions::Spec(a_action);
     const std::size_t clips = spec.clips.size();
-    return clips * 4 + Actions::IncomingLinks(a_action).size() + 16;
+    return clips * 4 + Actions::IncomingLinks(a_action).size() + 16 + (SelfLinked(a_action) ? 4 : 0);
 }
 using NativeNodeSearch = BoundedNodeSearch<RE::hkbNode, HkChild, ReadNodeName, ReadNodeChildren>;
 RE::hkbNode* FindNodeByName(RE::hkbNode*, const char*, int, std::size_t&);
@@ -1041,8 +1079,11 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     const int driven = FindName(graph->data->stringData->variableNames, "bAnimationDriven");
     if (driven < 0) return fail("bAnimationDriven unavailable");
     const auto& c = spec.clips[0];
-    const int stateId = TakeStateIds(sm, ids, 1);
+    // A transition into itself plays the clip in a second state, stateId + 1 (SelfLinked).
+    const bool twin = SelfLinked(action);
+    const int stateId = TakeStateIds(sm, ids, twin ? 2 : 1);
     if (stateId < 0) return fail("state IDs exhausted");
+    const int twinId = stateId + 1;
     const int enter = InjectEvent(graph, c.enterEvent.c_str());
     const int exitEvent = InjectEvent(graph, spec.events.exit.c_str());
     const int recover = spec.HasRecovery() ? InjectEvent(graph, spec.recovery.recoverEvent.c_str()) : -1;
@@ -1077,6 +1118,23 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     if (spec.loop.enabled) clip->mode = RE::hkbClipGenerator::kModeLooping;
     auto* outer = WrapCreatureNative(anchor, profile, clip, driven, spec.id + "_CreatureAction");
     if (!outer) return fail("wrapper fields unavailable");
+    // The second state: the same clip and exits; it is entered only from the first.
+    RE::hkbGenerator* twinOuter = nullptr;
+    TransitionInfoArrayLayout* twinExits = nullptr;
+    if (twin) {
+        auto* twinClip = TwinClip(
+            clip, c, static_cast<std::uint16_t>(index), nullptr, FrameworkSettings::Get().convertAnnotations);
+        if (!twinClip) return fail("clip allocation failed");
+        twinOuter = WrapCreatureNative(anchor, profile, twinClip, driven, spec.id + "_CreatureAction_Twin");
+        if (!twinOuter) return fail("wrapper fields unavailable");
+        twinExits = MakeTransitionArray(0);
+        for (int k = 0; k < exits->transitions._size; ++k) {
+            auto t = exits->transitions._data[k];
+            AddRef(t.transition);
+            AddRef(t.condition);
+            twinExits->transitions.push_back(t);
+        }
+    }
     // Its own enter event, and the enter events of transitions into it (a transition into itself restarts it).
     struct Entry {
         int event;
@@ -1084,11 +1142,21 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
         bool self;
     };
     std::vector<Entry> entries{{enter, enterEffect, false}};
+    std::vector<int> selfEvents;
     for (const auto& [from, linkIndex] : Actions::IncomingLinks(action)) {
         const auto& src = Actions::Spec(from);
         if (src.paired.enabled || src.rig != spec.rig || src.clips.size() != 1) continue;
         const auto& link = src.links[linkIndex];
         const int event = InjectEvent(graph, link.enterEvent.c_str());
+        if (from == action && twin) {
+            // Into itself: to the other state, whose clip is another node (the clip left sends no events).
+            if (event < 0 || std::find(selfEvents.begin(), selfEvents.end(), event) != selfEvents.end()) continue;
+            auto* effect = SharedLinkEffect(effects.enter, link.blend >= 0 ? link.blend : enterBlend, LinkEventMode(false));
+            if (!effect) return fail("transition entry unavailable");
+            selfEvents.push_back(event);
+            LinkTwins(exits, stateId, twinExits, twinId, event, effect);
+            continue;
+        }
         // Transitions with the same destination, blend and self-ness share one event (runtime/FlowLinkRoutes.h).
         if (event >= 0 && std::any_of(entries.begin(), entries.end(), [&](const Entry& e) { return e.event == event; }))
             continue;
@@ -1099,6 +1167,9 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     }
     auto* state = MakeState(("AI_" + spec.id + "_CreatureState").c_str(), stateId, outer, exits);
     sm->states.push_back(reinterpret_cast<RE::hkbStateMachine::StateInfo*>(state));
+    if (twin)
+        sm->states.push_back(reinterpret_cast<RE::hkbStateMachine::StateInfo*>(
+            MakeState(("AI_" + spec.id + "_CreatureState_Twin").c_str(), twinId, twinOuter, twinExits)));
     for (const auto& entry : entries) {
         TransitionInfo transition{};
         FillTransition(transition, entry.event, stateId, entry.effect,
@@ -1108,6 +1179,7 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     }
     if (exitBlend > 0) ExitBlendHooks::RegisterSharedExit(exitEffect);
     ids.insert(stateId);
+    if (twin) ids.insert(twinId);
     InvalidateCreatureBindables(graph, anchor);
     Result result;
     result.actionIdx = action;
@@ -1116,12 +1188,15 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     result.injected = true;
     result.enterIds = {enter};
     result.stateIds = {stateId};
+    if (twin) result.stateIds.push_back(twinId);
     result.exitId = exitEvent;
     result.recoverId = recover;
     Publish(std::move(result));
     loading.Ready();
-    logger::info("[CreatureAction] '{}' rig={} injected: state={} file='{}' index={} loop={} transitionsIn={}", spec.id,
-        profile.name, stateId, c.file, index, spec.loop.enabled, entries.size() - 1);
+    logger::info(
+        "[CreatureAction] '{}' rig={} injected: state={}{} file='{}' index={} loop={} transitionsIn={}", spec.id,
+        profile.name, stateId, twin ? fmt::format(" (restarts in {})", twinId) : std::string(), c.file, index,
+        spec.loop.enabled, entries.size() - 1 + selfEvents.size());
 }
 // A pair role in a creature's root state machine: the partner (role 0: "2_", lead) or, since 11-05 phase 2, the
 // initiator (role 1: a prefix-less support, read as "NPC"). Both roles read the one paired HKX from the
@@ -1854,7 +1929,9 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     auto& nestedIds = PassIds(machine);
     const int n = static_cast<int>(spec.clips.size());
     if (!n) return fail("empty clip list");
-    const int base = TakeStateIds(machine, nestedIds, n);
+    // A transition into itself plays the clip in a second state, id base + n (SelfLinked).
+    const bool twin = SelfLinked(action);
+    const int base = TakeStateIds(machine, nestedIds, n + (twin ? 1 : 0));
     if (base < 0) return fail("state IDs exhausted");
     std::vector<int> binding(n), enterIds(n);
     for (int i = 0; i < n; ++i) {
@@ -1920,6 +1997,7 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
                     spec.id, spec.speed);
         }
     }
+    TransitionInfoArrayLayout *firstTransitions = nullptr, *twinTransitions = nullptr;
     for (int i = 0; i < n; ++i) {
         const auto& c = spec.clips[i];
         std::vector<TriggerDef> triggers;
@@ -1930,26 +2008,45 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
         auto* clip =
             MakeClip(c.clipName.c_str(), c.file.c_str(), binding[i], clipTriggers, nativeIdle->generator, convert);
         if (spec.loop.enabled) clip->mode = RE::hkbClipGenerator::kModeLooping;  // charge (10-30): plays on
-        if (speedVariable >= 0)
-            if (auto* set = WithBinding(nullptr, *body.speedTemplate, speedVariable)) {
-                clip->variableBindingSet.reset(set);
-                clip->areBindablesCached = false;
-                logger::debug("[Speed] {}: its clip plays at '{}' (variable {})", spec.id, spec.speed, speedVariable);
-            }
+        auto bindSpeed = [&](RE::hkbClipGenerator* target) {
+            if (speedVariable >= 0)
+                if (auto* set = WithBinding(nullptr, *body.speedTemplate, speedVariable)) {
+                    target->variableBindingSet.reset(set);
+                    target->areBindablesCached = false;
+                    logger::debug(
+                        "[Speed] {}: its clip plays at '{}' (variable {})", spec.id, spec.speed, speedVariable);
+                }
+        };
+        bindSpeed(clip);
         states.push_back(MakeState(("AI_" + spec.id + "_State" + c.tag).c_str(), base + i, clip, transitions));
         addExit(exitEvent, base + i, exitEffect);
         const auto& recovery = spec.recovery;
+        RE::hkReferencedObject* recoverEffect = nullptr;
         if (recovery.enabled) {
             InjectEvent(graph, recovery.event.c_str());
-            auto* recoverEffect = effect(exit.transition, recovery.blend >= 0 ? recovery.blend : spec.exitBlend);
+            recoverEffect = effect(exit.transition, recovery.blend >= 0 ? recovery.blend : spec.exitBlend);
             if (!recoverEffect) return fail("clip recovery effect unavailable");
             addExit(recover, base + i, recoverEffect);
         }
         addEntry(enterIds[i], base + i, enterEffect, c.enterEvent,
             spec.enterBlend >= 0 ? spec.enterBlend : body.nativeBlend, false);
         result.stateIds.push_back(base + i);
+        if (twin) {
+            // The second state: the same clip, exits and recovery; it is entered only from the first.
+            auto* twinClip = TwinClip(clip, c, static_cast<std::uint16_t>(binding[i]), nativeIdle->generator, convert);
+            if (!twinClip) return fail("twin clip allocation failed");
+            bindSpeed(twinClip);
+            firstTransitions = transitions;
+            twinTransitions = MakeTransitionArray(0);
+            states.push_back(
+                MakeState(("AI_" + spec.id + "_State" + c.tag + "_Twin").c_str(), base + n, twinClip, twinTransitions));
+            addExit(exitEvent, base + n, exitEffect);
+            if (recoverEffect) addExit(recover, base + n, recoverEffect);
+            result.stateIds.push_back(base + n);
+        }
     }
     // Direct ordinary links retain their own entry event and blend.
+    std::vector<int> selfEvents;
     if (n == 1)
         for (const auto& [from, linkIndex] : Actions::IncomingLinks(action)) {
             const auto& src = Actions::Spec(from);
@@ -1961,6 +2058,17 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
                                   [&](const PendingEntry& e) { return e.link && e.event == event; }))
                 continue;
             const float seconds = link.blend >= 0 ? link.blend : spec.enterBlend >= 0 ? spec.enterBlend : 0.0f;
+            if (from == action && twin) {
+                // Into itself: to the other state, whose clip is another node (the clip left sends no events).
+                if (event < 0 || std::find(selfEvents.begin(), selfEvents.end(), event) != selfEvents.end()) continue;
+                auto* eff = SharedLinkEffect(entry.transition, seconds, LinkEventMode(false));
+                if (!eff) continue;
+                selfEvents.push_back(event);
+                LinkTwins(firstTransitions, base, twinTransitions, base + n, event, eff, entry.priority);
+                logger::debug("[FullBodyLink] '{}' restarts in its other state: event='{}' states {}<->{}", spec.id,
+                    link.enterEvent, base, base + n);
+                continue;
+            }
             auto* eff = SharedLinkEffect(entry.transition, seconds, LinkEventMode(from == action));
             if (event >= 0 && eff) {
                 addEntry(event, base, eff, link.enterEvent, seconds, true);
@@ -2051,6 +2159,9 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
     // modifier. Reuse its same-graph bindings, but not jump entry events
     // (which could restart the jump impulse).
     std::vector<RE::hkbNode*> airWrappers;
+    // A transition into itself plays the clip in a second state, id base + n (SelfLinked).
+    const bool twin = SelfLinked(a_actionIdx);
+    RE::hkbNode* twinWrapper = nullptr;
     if (a_airRoute) {
         auto* jump = NamedState(sm, "JumpStanding");
         RE::hkbNode* source = jump ? jump->generator : nullptr;
@@ -2069,6 +2180,13 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
             if (!copiedChild || !copiedModifier || *copiedChild != *child || *copiedModifier != *modifier)
                 return fail("copied jump wrapper links mismatch");
             airWrappers.push_back(wrapper);
+        }
+        if (twin) {
+            twinWrapper = CopyPairedWrapper(source, (spec.clips[0].airEnterEvent + "_Twin_JumpWrapper").c_str());
+            auto** copiedChild = ReflectedPointer<RE::hkbGenerator*>(twinWrapper, "generator");
+            auto** copiedModifier = ReflectedPointer<RE::hkbNode*>(twinWrapper, "modifier");
+            if (!copiedChild || !copiedModifier || *copiedChild != *child || *copiedModifier != *modifier)
+                return fail("copied jump wrapper links mismatch");
         }
         logger::debug(
             "[AirRoute] '{}' native jump modifier='{}' wrappers={}", spec.id, NodeName(*modifier), airWrappers.size());
@@ -2122,13 +2240,14 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
             if (spec.exitBlend > 0.0f) ExitBlendHooks::RegisterSharedExit(e);
         }
     // stateId 범위 (겹치지 않게)
-    const std::int32_t base = TakeStateIds(sm, ids, n);
+    const std::int32_t base = TakeStateIds(sm, ids, n + (twin ? 1 : 0));
     if (base < 0) return fail("state IDs exhausted");
     const auto prio = static_cast<std::int16_t>(std::clamp(fw.wildcardPriority, 0, 32767));
 
     const RE::hkbNode* tmpl = sm;
     // States are added to the machine only after every clip was prepared (see the commit below).
     std::vector<StateInfoLayout*> newStates;
+    TransitionInfoArrayLayout *firstTransitions = nullptr, *twinTransitions = nullptr;
     for (int i = 0; i < n; ++i) {
         const auto& c = spec.clips[i];
         std::vector<TriggerDef> trig;  // 시각이 음수인 슬롯은 HKX 주석이 이벤트를 쏜다 (트리거 생성 안 함)
@@ -2141,25 +2260,31 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
         // 전이 배열: [Exit] + [Recovery]
         const auto& recovery = spec.recovery;
         const int total = 1 + (recovery.enabled ? 1 : 0);
-        auto* arr = MakeTransitionArray(total);
-        int at = 0;
-        FillTransition(arr->transitions._data[at++], res.exitId, tgt.startStateId, exitEff, 0);
+        RE::hkReferencedObject* recoverEff = nullptr;
         if (recovery.enabled) {
             const float seconds = recovery.blend >= 0 ? recovery.blend : spec.exitBlend;
-            auto* recoverEff = seconds < 0 ? eff.exit : SharedEffect(eff.exit, seconds, 1);
+            recoverEff = seconds < 0 ? eff.exit : SharedEffect(eff.exit, seconds, 1);
             if (!recoverEff) return fail("clip recovery effect unavailable");
-            FillTransition(arr->transitions._data[at++], res.recoverId, tgt.startStateId, recoverEff, 0, prio);
-        }  // Recovery → 이동
-        RE::hkbGenerator* gen = clip;
-        if (a_airRoute) {
-            auto* wrapper = airWrappers[i];
+        }
+        auto makeExits = [&] {
+            auto* arr = MakeTransitionArray(total);
+            int at = 0;
+            FillTransition(arr->transitions._data[at++], res.exitId, tgt.startStateId, exitEff, 0);
+            if (recoverEff)  // Recovery → 이동
+                FillTransition(arr->transitions._data[at++], res.recoverId, tgt.startStateId, recoverEff, 0, prio);
+            return arr;
+        };
+        auto* arr = makeExits();
+        auto wrap = [&](RE::hkbClipGenerator* target, RE::hkbNode* wrapper) -> RE::hkbGenerator* {
+            if (!a_airRoute) return target;
             auto** child = ReflectedPointer<RE::hkbGenerator*>(wrapper, "generator");
             auto** modifier = ReflectedPointer<RE::hkbNode*>(wrapper, "modifier");
-            *child = clip;
-            AddRef(clip);
+            *child = target;
+            AddRef(target);
             AddRef(*modifier);
-            gen = static_cast<RE::hkbGenerator*>(wrapper);
-        }
+            return static_cast<RE::hkbGenerator*>(wrapper);
+        };
+        RE::hkbGenerator* gen = wrap(clip, a_airRoute ? airWrappers[i] : nullptr);
         if (c.syncRole != 0) {  // 페어: BSSynchronizedClipGenerator 로 감싼다
             const auto& pd = spec.paired;
             // ★생성기 이름 = 진입 이벤트 이름 (바닐라: 상태·생성기 'HugA' ↔ 이벤트 'HugA'). 엔진은 상대 이벤트를 "pa_" 뗀 이름의 sync 생성기로 찾는다
@@ -2170,11 +2295,21 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
         }
         newStates.push_back(MakeState(
             c.syncRole != 0 ? c.enterEvent.c_str() : ("AI_" + spec.id + "_State" + c.tag).c_str(), base + i, gen, arr));
+        if (twin) {
+            // The second state: the same clip and exits; it is entered only from the first (never a pair: SelfLinked).
+            auto* twinClip = TwinClip(clip, c, bind[i], tmpl, convert);
+            if (!twinClip) return fail("twin clip allocation failed");
+            firstTransitions = arr;
+            twinTransitions = makeExits();
+            newStates.push_back(MakeState(("AI_" + spec.id + "_State" + c.tag + "_Twin").c_str(), base + n,
+                wrap(twinClip, twinWrapper), twinTransitions));
+        }
     }
-    for (int i = 0; i < n; ++i) {
-        sm->states.push_back(reinterpret_cast<RE::hkbStateMachine::StateInfo*>(newStates[i]));
-        ids.insert(base + i);
-        res.stateIds.push_back(base + i);
+    for (std::size_t k = 0; k < newStates.size(); ++k) {
+        const auto id = base + static_cast<std::int32_t>(k);  // the twin, last, is base + n
+        sm->states.push_back(reinterpret_cast<RE::hkbStateMachine::StateInfo*>(newStates[k]));
+        ids.insert(id);
+        res.stateIds.push_back(id);
     }
 
     // 진입 와일드카드
@@ -2201,8 +2336,20 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
             const int event = InjectEvent(a_graph, name.c_str());
             if (event < 0 || std::find(linked.begin(), linked.end(), event) != linked.end()) continue;
             linked.push_back(event);
-            auto* effect = enterEff;
             const bool self = source == a_actionIdx;
+            if (self && twin) {
+                // Into itself: to the other state, whose clip is another node (the clip left sends no events).
+                const float seconds = link.blend >= 0        ? link.blend
+                                      : spec.enterBlend >= 0 ? spec.enterBlend
+                                                             : EffectSeconds(eff.enter);
+                auto* effect = SharedLinkEffect(eff.enter, seconds, LinkEventMode(false));
+                if (!effect) continue;
+                LinkTwins(firstTransitions, base, twinTransitions, base + n, event, effect, prio);
+                logger::debug("[Inject] '{}' restarts in its other state: event='{}' states {}<->{}", spec.id, name,
+                    base, base + n);
+                continue;
+            }
+            auto* effect = enterEff;
             if (link.blend >= 0 || !self) {
                 const float seconds = link.blend >= 0        ? link.blend
                                       : spec.enterBlend >= 0 ? spec.enterBlend
