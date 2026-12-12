@@ -58,6 +58,8 @@ public:
     // Main thread (ViewGuard): ends a running action at once through its exit blend; a requested link
     // destination that has not played yet is dropped. true when it was running.
     bool Cancel(const char* why);
+    // Main thread: ends this action for another mod's dodge (core/ActionYield.h), whose event goes to the graph next.
+    bool YieldTo(const RE::BSFixedString& event);
     int RequestOrigin() const { return _requestOrigin; }
     void Update(float a_delta);  // 매 프레임 (플레이어)
     void ResetOnLoad();

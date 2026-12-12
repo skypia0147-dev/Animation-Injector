@@ -90,6 +90,14 @@ With a weapon drawn, G does slash 1; pressing G again during it leads on to slas
 
 **Charge example**: `<Start control="rightAttack" press="hold" to="ChargeStart"/>` → ChargeStart's `<Transition to="ChargeLoop" on="end"/>` and `<Transition condition="ChargeLevel" on="release" from="0.2"/>` → `<Action id="ChargeLoop" loop="true" maxHold="3">` with `<Transition condition="ChargeLevel" on="release"/>` → the ChargeLevel card picks the strong or weak release by `<Check kind="heldTime" compare="ge" value="1.5"/>`.
 
+**Ended by a dodge or a stagger** (1.1.9):
+
+- Another mod's dodge ends any full-body action. Whenever the dodge comes, the action ends within 0.1 s and the dodge plays. Nothing is declared for it: the events dodge mods add to the graph (1hm_behavior) are found as it loads (log `[ActionYield]`). An action whose own `<Transition event="…">` waits for that event takes it first.
+- A stagger ends any full-body action. To play through it, use `<HyperArmor>` (stagger resistance) or `<IFrame>` (invulnerable). Neither keeps a dodge out.
+- A `<Pair>` is not ended (the engine holds it).
+- Give `signal="Staggered"` to an action that is a stagger. No dodge ends it, as with a vanilla stagger, and the condition `actorStatus="staggered"` holds, so another set can keep its attacks from starting during it.
+- An action playing in first person is not ended by a dodge (the dodge mods' events are in the third-person graph). A stagger ends it.
+
 **Attacks and power attacks** (measured with 1.0.9):
 
 - A power attack action names power attack data in `attack`: `attackPowerStartInPlace` (standing), `attackPowerStartForward`, `attackPowerStartBackward`, `attackPowerStartLeft`, `attackPowerStartRight`, `attackPowerStartSprint` (sprinting) and so on. Its damage then takes the race data's multiplier (2x by default) and the hit counts as a power attack (`IsPowerAttacking`), as in vanilla.
@@ -148,7 +156,7 @@ Common conditions:
 
 | `kind` | Also takes | Holds when |
 |---|---|---|
-| `actorStatus` | `option="weaponDrawn\|combat\|sneaking\|blocking\|sprinting\|swimming\|mounted\|staggered\|ragdoll\|recovering\|bleedingOut\|killmove\|paired\|attacking"` (several, comma separated: any of them) | in that state. `attacking` is any attack stage (a swing, a bow draw, a bash and so on) or the graph's `IsAttacking` (attacks a behavior mod plays, such as BFCO) |
+| `actorStatus` | `option="weaponDrawn\|combat\|sneaking\|blocking\|sprinting\|swimming\|mounted\|staggered\|ragdoll\|recovering\|bleedingOut\|killmove\|paired\|attacking"` (several, comma separated: any of them) | in that state. `staggered` is a vanilla stagger or an action with `signal="Staggered"` (1.1.9). `attacking` is any attack stage (a swing, a bow draw, a bash and so on) or the graph's `IsAttacking` (attacks a behavior mod plays, such as BFCO) |
 | `air` | `option="any\|falling\|rising"`; `falling` and `rising` also take `compare` `value` (the height fallen) | in the air (at all / falling / rising) |
 | `protection` | `option="essential\|protected"` | essential or protected |
 | `female` `interior` `child` | nothing | when so |

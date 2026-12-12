@@ -9,6 +9,7 @@
 #include "runtime/ActionRegistry.h"
 #include "runtime/ActionHistory.h"
 #include "runtime/NpcMoveCancel.h"
+#include "core/FullBodyEntryNames.h"
 #include "core/GraphInjector.h"
 #include "core/AirControl.h"
 #include "core/AnimDataRegistry.h"
@@ -398,6 +399,29 @@ bool ActionRunner::Cancel(const char* why) {
     logger::info("[{}] cancelled ({}) at {:.2f}s", Spec().id, why, _elapsed);
     if (InterruptIfUnavailable()) return true;
     return ExitForLink();
+}
+
+bool ActionRunner::YieldTo(const RE::BSFixedString& event) {
+    auto* actor = Owner();
+    if (_state != State::kActive || _exitSent || !actor || InterruptIfUnavailable()) return false;
+    static const RE::BSFixedString yield{FullBodyEntry::kYieldEvent};
+    const float at = _elapsed;
+    const bool accepted = RequestPreparedExit([&] { PrepareExit(FullBodyEntry::kYieldBlend); },
+        [&] { return actor->NotifyAnimationGraph(yield); }, [&] { return _state == State::kExiting; }, [] {},
+        [&] {
+            _state = State::kActive;
+            _exitSent = false;
+        });
+    if (accepted) {
+        // The dodge (or the stagger) owns movement and facing from here: both flags go back now, not when our clip has
+        // faded, and a next action already asked does not come over it.
+        ActionLinks::Cancel(_owner);
+        ReleaseRotation();
+        SetAnimationDriven(false, true);
+    }
+    logger::debug("[ActionYield] '{}' actor={:08X} at {:.2f}s for '{}': accepted={}", Spec().id, actor->GetFormID(), at,
+        event.c_str(), accepted);
+    return accepted;
 }
 
 bool ActionRunner::ExitForLink() {

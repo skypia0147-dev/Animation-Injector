@@ -55,6 +55,8 @@ const std::vector<std::pair<int, int>>& IncomingLinks(int action);
 // Runners exist per actor once their action is used (runtime/RunnerSet.h); a missing runner is an
 // idle one that never ran.
 ActionRunner& Runner(int a_idx);  // The player's runner, created on first use.
+// Any thread: an action with signal="Staggered" (runtime/SignalNames.h) plays on the actor and has not begun to leave.
+bool StaggerPlaying(RE::Actor* a_actor);
 // The actor's runner. create: made if missing, otherwise nullptr when the action never ran for it.
 // Main thread only for NPCs: idle NPC entries are removed there, which ends the raw pointer's lifetime.
 ActionRunner* RunnerFor(RE::Actor* a_actor, int a_idx, bool a_create);
@@ -129,6 +131,10 @@ void CancelPlayerRun(const char* reason);
 bool HyperArmorFor(RE::Actor* a_actor);  // 그 액터의 실행기 중 스태거 무시 구간 (IFrame 포함)
 // Any thread (as HyperArmorFor): a running action of this actor started while it sprinted (runtime/SprintHit.h).
 bool StartedSprintingFor(RE::Actor* a_actor);
+// Any thread: the action this actor plays that another mod's dodge or a stagger may end (ActionSpec::yields), or -1.
+int YieldingAction(RE::Actor* a_actor);
+// Any thread: the event is sent to the actor's graph on the next update (core/ActionYield.h).
+void ResendOnMain(RE::Actor* a_actor, const RE::BSFixedString& a_event);
 
 void InstallHooks();  // PlayerCharacter::Update, 애니 이벤트 싱크
 void BeforeGameLoad();

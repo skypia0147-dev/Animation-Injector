@@ -397,6 +397,13 @@ Declared BuildDeclarations() {
         for (int j = 0; j < static_cast<int>(d.specs[from].links.size()); ++j)
             if (const auto to = d.ids.find(d.specs[from].links[j].action); to != d.ids.end())
                 d.incomingLinks[to->second].push_back({from, j});
+    // A pair is the engine's to hold, a part action plays over the graph that takes these events itself, and a creature's
+    // action is in its own root machine. A stagger holds the actor as the vanilla one does (2026-12-13 user decision).
+    for (auto& spec : d.specs)
+        spec.yields = !spec.paired.enabled && !spec.Part() && !spec.CreatureAction() && !spec.clips.empty() &&
+                      !Signals::IsStagger(spec.signal);
+    logger::info("[ActionYield] actions a dodge of another mod or a stagger ends: {} of {}",
+        std::count_if(d.specs.begin(), d.specs.end(), [](const ActionSpec& s) { return s.yields; }), d.specs.size());
     d.loadMs = std::chrono::duration<double, std::milli>(Clock::now() - loadStart).count();
     const auto catalogStart = Clock::now();
     std::vector<std::string> registered;
@@ -582,7 +589,7 @@ std::vector<std::pair<RE::FormID, std::shared_ptr<NpcEntry>>> NpcSnapshot() {
 
 // Clip and animation-event callbacks from worker threads, applied by the main thread.
 struct RunnerCallback {
-    enum class Kind : std::uint8_t { kActivated, kDeactivated, kAnimEvent };
+    enum class Kind : std::uint8_t { kActivated, kDeactivated, kAnimEvent, kResend };
     Kind kind;
     RE::ActorHandle actor;
     int action = -1, variant = -1;
@@ -668,17 +675,19 @@ void DrainCallbacks() {
             break;
         case RunnerCallback::Kind::kDeactivated: ApplyClipDeactivated(actor.get(), item.action, item.variant); break;
         case RunnerCallback::Kind::kAnimEvent: ApplyAnimEvent(actor.get(), item.event); break;
+        case RunnerCallback::Kind::kResend: actor->NotifyAnimationGraph(item.event); break;
         }
     }
 }
 // First callback of each kind that arrives off the main thread is logged once per session,
 // so the actual threading of clip and event hooks shows up in ordinary logs.
 void NoteOffMain(RunnerCallback::Kind kind) {
-    static std::array<std::atomic_bool, 3> seen{};
+    static std::array<std::atomic_bool, 4> seen{};
     if (!seen[static_cast<std::size_t>(kind)].exchange(true))
         logger::info("[ThreadAffinity] {} callback arrived off the main thread; applied on the next update",
             kind == RunnerCallback::Kind::kActivated     ? "clip-activate"
             : kind == RunnerCallback::Kind::kDeactivated ? "clip-deactivate"
+            : kind == RunnerCallback::Kind::kResend      ? "attack-yield"
                                                          : "anim-event");
 }
 
@@ -1111,9 +1120,32 @@ bool AnyRunnerOf(RE::Actor* a_actor, F&& a_pred) {
 bool HyperArmorFor(RE::Actor* a_actor) {
     return AnyRunnerOf(a_actor, [](const ActionRunner& r) { return r.IFrameActive() || r.HyperArmorActive(); });
 }
+bool StaggerPlaying(RE::Actor* a_actor) {
+    return AnyRunnerOf(
+        a_actor, [](const ActionRunner& r) { return r.IsActive() && Signals::IsStagger(r.Spec().signal); });
+}
 bool StartedSprintingFor(RE::Actor* a_actor) {
     return AnyRunnerOf(a_actor,
         [](const ActionRunner& r) { return r.GetState() != ActionRunner::State::kIdle && r.StartedSprinting(); });
+}
+
+int YieldingAction(RE::Actor* a_actor) {
+    int playing = -1;
+    const auto find = [&](int action, const ActionRunner& r) {
+        if (!r.IsActive() || !Spec(action).yields) return false;
+        playing = action;
+        return true;
+    };
+    if (!a_actor) return -1;
+    if (a_actor->IsPlayerRef()) {
+        if (g_playerBound.load(std::memory_order_acquire)) g_player->FindIf(find);
+    } else if (const auto entry = FindNpc(a_actor->GetFormID()))
+        entry->runners.FindIf(find);
+    return playing;
+}
+void ResendOnMain(RE::Actor* a_actor, const RE::BSFixedString& a_event) {
+    NoteOffMain(RunnerCallback::Kind::kResend);
+    PostCallback({RunnerCallback::Kind::kResend, a_actor->GetHandle(), -1, -1, 0.0f, a_event});
 }
 
 void InstallHooks() {

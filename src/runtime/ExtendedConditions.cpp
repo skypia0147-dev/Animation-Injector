@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/ExtendedConditions.h"
 #include "runtime/ActionHistory.h"
+#include "runtime/ActionRegistry.h"
 #include "runtime/HitHistory.h"
 #include "runtime/HeldKeys.h"
 #include "runtime/EventHistory.h"
@@ -234,7 +235,13 @@ ConditionFlow::Value Evaluate(const ConditionFlowXml::Predicate& p, RE::Actor* s
         if (p.option == "recovering") return boolean(state->GetKnockState() == RE::KNOCK_STATE_ENUM::kGetUp);
         if (p.option == "bleedingOut") return boolean(state->IsBleedingOut());
         if (p.option == "killmove") return boolean(subject->IsInKillMove());
-        if (p.option == "staggered") return boolean(state->IsStaggered());
+        // The engine's flag, the vanilla graph's stagger state, or a stagger action of a set (signal="Staggered").
+        if (p.option == "staggered") {
+            if (state->IsStaggered() || Actions::StaggerPlaying(subject)) return Value::kTrue;
+            static const RE::BSFixedString isStaggering("IsStaggering");
+            bool value = false;
+            return boolean(subject->GetGraphVariableBool(isStaggering, value) && value);
+        }
         if (p.option == "child") return boolean(subject->IsChild());
         // Any attack stage: a melee swing, a bow or crossbow draw, a bash (attackState other than none).
         if (p.option == "attacking") {

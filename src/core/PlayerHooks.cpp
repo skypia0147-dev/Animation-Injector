@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "core/ActionYield.h"
 #include "core/FullBodyEntry.h"
 #include "core/HookWatch.h"
 #include "core/LocomotionDrive.h"
@@ -56,8 +57,10 @@ struct Notify {
                 std::strstr(a_event.c_str(), "AI_") || std::strstr(a_event.c_str(), "Hug")))
             logger::debug("[Notify] actor {:08X} ← '{}'", actor->GetFormID(), a_event.c_str());
         if (a_event.c_str() && (Actions::HyperArmorFor(actor) || EventEffects::HyperArmorFor(actor->GetHandle()))) {
-            static RE::BSFixedString stagger{"staggerStart"}, recoilLarge{"recoilLargeStart"}, recoil{"recoilStart"};
-            if (a_event == stagger || a_event == recoilLarge || a_event == recoil) {
+            // The engine asks an NPC with staggerStart and the player with StaggerPlayer.
+            static RE::BSFixedString stagger{"staggerStart"}, staggerPlayer{"StaggerPlayer"},
+                recoilLarge{"recoilLargeStart"}, recoil{"recoilStart"};
+            if (a_event == stagger || a_event == staggerPlayer || a_event == recoilLarge || a_event == recoil) {
                 logger::debug("[HyperArmor] '{}' blocked (actor {:08X})", a_event.c_str(), actor->GetFormID());
                 return true;
             }
@@ -85,6 +88,9 @@ struct Notify {
             EventRegistry::ObserveSent(actor, a_event);
             return true;
         }
+        // Another mod's dodge or the player's stagger during an action of ours: the action ends first
+        // (core/ActionYield.h).
+        if (ActionYield::Deferred(actor, a_event, captured)) return true;
         Actions::NoteNpcRequest(actor, a_event);
         // A full-body or paired entry event first sends its shared root entry (core/FullBodyEntry,
         // core/PairEntry); an event is at most one of them.

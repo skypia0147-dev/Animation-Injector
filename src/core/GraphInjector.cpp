@@ -4,6 +4,7 @@
 #include "core/AirControl.h"
 #include "core/CallSite.h"
 #include "core/GraphInjector.h"
+#include "core/ActionYield.h"
 #include "core/NodeIdRenumber.h"
 #include "core/LoadingProgress.h"
 #include "core/NodeFactory.h"
@@ -1122,8 +1123,8 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     RE::hkbGenerator* twinOuter = nullptr;
     TransitionInfoArrayLayout* twinExits = nullptr;
     if (twin) {
-        auto* twinClip = TwinClip(
-            clip, c, static_cast<std::uint16_t>(index), nullptr, FrameworkSettings::Get().convertAnnotations);
+        auto* twinClip =
+            TwinClip(clip, c, static_cast<std::uint16_t>(index), nullptr, FrameworkSettings::Get().convertAnnotations);
         if (!twinClip) return fail("clip allocation failed");
         twinOuter = WrapCreatureNative(anchor, profile, twinClip, driven, spec.id + "_CreatureAction_Twin");
         if (!twinOuter) return fail("wrapper fields unavailable");
@@ -1151,7 +1152,8 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
         if (from == action && twin) {
             // Into itself: to the other state, whose clip is another node (the clip left sends no events).
             if (event < 0 || std::find(selfEvents.begin(), selfEvents.end(), event) != selfEvents.end()) continue;
-            auto* effect = SharedLinkEffect(effects.enter, link.blend >= 0 ? link.blend : enterBlend, LinkEventMode(false));
+            auto* effect =
+                SharedLinkEffect(effects.enter, link.blend >= 0 ? link.blend : enterBlend, LinkEventMode(false));
             if (!effect) return fail("transition entry unavailable");
             selfEvents.push_back(event);
             LinkTwins(exits, stateId, twinExits, twinId, event, effect);
@@ -1193,9 +1195,8 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     result.recoverId = recover;
     Publish(std::move(result));
     loading.Ready();
-    logger::info(
-        "[CreatureAction] '{}' rig={} injected: state={}{} file='{}' index={} loop={} transitionsIn={}", spec.id,
-        profile.name, stateId, twin ? fmt::format(" (restarts in {})", twinId) : std::string(), c.file, index,
+    logger::info("[CreatureAction] '{}' rig={} injected: state={}{} file='{}' index={} loop={} transitionsIn={}",
+        spec.id, profile.name, stateId, twin ? fmt::format(" (restarts in {})", twinId) : std::string(), c.file, index,
         spec.loop.enabled, entries.size() - 1 + selfEvents.size());
 }
 // A pair role in a creature's root state machine: the partner (role 0: "2_", lead) or, since 11-05 phase 2, the
@@ -1852,10 +1853,27 @@ void CommitPairContainers(Pass::Pairs& pairs) {
         added, states, exits, PairEntry::Count());
 }
 
+// The exit of core/ActionYield.h. From whichever action plays, so no nested source state. The clip left sends no more
+// events (mode 2, see LinkEventMode): a swing cut short does not hit while it fades.
+void StageYieldExit(RE::hkbBehaviorGraph* graph, Pass::FullBody& body) {
+    const int event = InjectEvent(graph, FullBodyEntry::kYieldEvent);
+    auto* effect = SharedEffect(body.exit.transition, FullBodyEntry::kYieldBlend, 2);
+    if (event < 0 || !effect) {
+        logger::error("[ActionYield] the exit is unavailable in this graph: a dodge of another mod ends no action");
+        return;
+    }
+    auto t = body.exit;
+    t.eventId = event;
+    t.transition = effect;
+    t.flags = static_cast<std::int16_t>(t.flags & ~TransitionInfo::kFromNestedStateIdIsValid);
+    AddRef(t.transition);
+    AddRef(t.condition);
+    body.exits.push_back(t);
+}
+
 // FullBody route (0.12.18): the action's states join the native FullBodyPlayerIdles machine and
 // enter through its IdleReadElderScroll wildcard, so no new state machine or native activation
 // binding is constructed.
-
 void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateMachine* root,
     TransitionInfoArrayLayout* wild, RE::hkbCharacter* character) {
     LoadingProgress::Registration loading(LoadingProgress::Outcome::kFailed);
@@ -1912,6 +1930,7 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
         // First person has no shared entry: the hook's state and blend variables are the third-person graph's
         // (FullBodyEntry), whose nested state ids differ from these. Each action keeps its own root wildcard.
         if (!body.failure && !g_currentFirstPerson) body.failure = PrepareSharedEntry(graph, root, wild, body);
+        if (!body.failure) StageYieldExit(graph, body);
     }
     if (body.failure) {
         // Every full-body action of the graph needs the same templates: one error for the graph.
@@ -2734,6 +2753,7 @@ HkbSymbolIdMap* SymbolHook(RE::hkbBehaviorGraph* a_master, const RE::BSScrapArra
         for (auto* graph : a_graphs) {
             auto* data = graph ? graph->data.get() : nullptr;
             auto* strings = data ? data->stringData.get() : nullptr;
+            if (!g_currentFirstPerson && eventRig == PairedRig::Kind::kCharacter) ActionYield::Collect(graph);
             if (strings) {
                 NameLookupScope lookup(strings->eventNames);
                 TryInjectGraph(graph, a_character);

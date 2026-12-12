@@ -90,6 +90,14 @@ G 키(패드 RB)를 누르면 구르기 HKX를 재생합니다.
 
 **차지 예시**: `<Start control="rightAttack" press="hold" to="ChargeStart"/>` → ChargeStart의 `<Transition to="ChargeLoop" on="end"/>`와 `<Transition condition="ChargeLevel" on="release" from="0.2"/>` → `<Action id="ChargeLoop" loop="true" maxHold="3">`의 `<Transition condition="ChargeLevel" on="release"/>` → 조건 카드 ChargeLevel에서 `<Check kind="heldTime" compare="ge" value="1.5"/>`로 강·약 발동.
 
+**닷지와 경직으로 끊기기** (1.1.9):
+
+- 전신 동작은 모두 다른 모드의 닷지로 끊깁니다. 동작 중 언제든 닷지가 들어오면 0.1초 안에 동작이 끝나고 닷지가 나갑니다. 선언할 것은 없고, 닷지 모드가 그래프(1hm_behavior)에 넣은 신호를 로드할 때 찾습니다(로그 `[ActionYield]`). 동작에 그 신호의 `<Transition event="…">`가 있으면 그 전환이 먼저입니다.
+- 전신 동작은 모두 경직으로 끊깁니다. 경직을 막으려면 `<HyperArmor>`(경직 저항)나 `<IFrame>`(무적)을 씁니다. 둘 다 닷지는 막지 않습니다.
+- `<Pair>`는 끊기지 않습니다(엔진이 잡고 있음).
+- 경직을 재생하는 동작에는 `signal="Staggered"`를 답니다. 바닐라 경직처럼 닷지로 빠져나올 수 없고, 조건 `actorStatus="staggered"`가 참이 되어 다른 세트의 공격이 그 중에 시작하지 않게 할 수 있습니다.
+- 1인칭에서 재생 중인 동작은 닷지로 끊기지 않습니다(닷지 모드의 신호가 3인칭 그래프에 있음). 경직으로는 끊깁니다.
+
 **공격 동작과 파워어택** (1.0.9에서 실측):
 
 - 파워어택 동작은 `attack`에 파워어택 데이터를 씁니다: `attackPowerStartInPlace`(제자리), `attackPowerStartForward`, `attackPowerStartBackward`, `attackPowerStartLeft`, `attackPowerStartRight`, `attackPowerStartSprint`(질주) 등. 그러면 바닐라 파워어택과 같이 피해가 종족 데이터의 배율(기본 2배)이 되고, 타격이 파워어택으로 처리됩니다(`IsPowerAttacking`).
@@ -148,7 +156,7 @@ G 키(패드 RB)를 누르면 구르기 HKX를 재생합니다.
 
 | `kind` | 더 쓰는 속성 | 참일 때 |
 |---|---|---|
-| `actorStatus` | `option="weaponDrawn\|combat\|sneaking\|blocking\|sprinting\|swimming\|mounted\|staggered\|ragdoll\|recovering\|bleedingOut\|killmove\|paired\|attacking"`(쉼표로 여럿이면 그중 하나) | 그 상태일 때. `attacking`은 공격 단계(휘두르기·활 당기기·방패 밀치기 등) 중이거나 그래프의 `IsAttacking`이 켜졌을 때(BFCO처럼 비헤이비어 모드가 재생하는 공격) |
+| `actorStatus` | `option="weaponDrawn\|combat\|sneaking\|blocking\|sprinting\|swimming\|mounted\|staggered\|ragdoll\|recovering\|bleedingOut\|killmove\|paired\|attacking"`(쉼표로 여럿이면 그중 하나) | 그 상태일 때. `staggered`는 바닐라 경직과 `signal="Staggered"`를 단 동작(1.1.9). `attacking`은 공격 단계(휘두르기·활 당기기·방패 밀치기 등) 중이거나 그래프의 `IsAttacking`이 켜졌을 때(BFCO처럼 비헤이비어 모드가 재생하는 공격) |
 | `air` | `option="any\|falling\|rising"`; `falling`·`rising`은 `compare` `value`(떨어진 거리)도 | 공중에 있을 때(아무거나 / 떨어지는 중 / 오르는 중) |
 | `protection` | `option="essential\|protected"` | 필수·보호 대상일 때 |
 | `female` `interior` `child` | 없음 | 그럴 때 |

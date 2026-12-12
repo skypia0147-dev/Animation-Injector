@@ -153,6 +153,9 @@ struct SuppressSpec {
 
 struct ActionSpec {
     bool rotationLocked = false;
+    // Another mod's dodge or the player's stagger ends it (core/ActionYield.h): every action of the character's
+    // full-body machine but a stagger (signal="Staggered"). Set once every declaration is loaded.
+    bool yields = false;
     SuppressSpec suppress;
     std::string id;       // "Dodge"
     std::string localId;  // the id as written in its file, before the file's qualifier: names its ragdoll file
