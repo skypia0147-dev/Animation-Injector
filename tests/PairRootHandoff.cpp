@@ -472,6 +472,30 @@ int main() {
         check(state.stopped && state.started && near(actor.position.y, -80),
             "a hitch or a paused frame stopped the handoff");
     }
+    // In first person the body's motion stays off the view: no move and no turn, from the end's first frame or from
+    // the moment the player looks through their eyes. While the pair still plays, first person stops nothing.
+    for (const unsigned from : {0u, 3u}) {
+        S::State state;
+        RE::Actor actor;
+        RE::NiAVObject npc, root, com;
+        root.parent = &npc;
+        com.parent = &root;
+        const float turns[] = {1.1f, 1.1f, .8f, .5f, .2f, 0};
+        float turned = 0;
+        for (unsigned step = 0; step < 6; ++step) {
+            com.local.translate = {0, turns[step] * 20, 68};
+            com.local.rotate.yaw = turns[step];
+            const bool first = from == 0 || step >= from;
+            S::Update(state, 26, 0,
+                S::Frame{&actor, &root, {}, .01f, true, step + 1, step >= 1, 2, false, false, false, {}, &com,
+                    {0, 0, 68}, {}, false, first});
+            if (step == 0) check(!state.stopped, "first person stopped the handoff before the pair's end");
+            if (step + 1 == from) turned = actor.yaw;
+            if (first && step >= 1) check(state.stopped && state.stepTurn == 0, "a first-person end went on");
+        }
+        check(near(actor.yaw, turned) && (from == 0 ? actor.turns == 0 && actor.writes == 0 : turned != 0),
+            "a first-person end moved or turned the player");
+    }
     // An idle's sway of the COM is no motion: nothing moves.
     {
         S::State state;

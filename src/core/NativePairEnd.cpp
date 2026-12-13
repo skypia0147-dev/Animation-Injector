@@ -3,6 +3,7 @@
 #include "core/NativePairEndPlan.h"
 #include "core/PairRootHandoff.h"
 #include "core/CameraYaw.h"
+#include "runtime/ViewGuard.h"
 #include "Settings.h"
 #include <array>
 #include <cstring>
@@ -210,7 +211,7 @@ void Update(float delta) {
                     PairRootHandoff::Frame{actor.get(), scene ? scene->GetObjectByName(rootName) : nullptr, o.reference,
                         delta, true, frame, ending, Plan::kBudget, false, true, true, o.rootTurn,
                         scene && o.comValid ? scene->GetObjectByName(comName) : nullptr, o.comReference, o.comTurn,
-                        o.deactivated});
+                        o.deactivated, actor->IsPlayerRef() && ViewGuard::PlayerView() == CameraView::kFirst});
                 // The player's view stays where it looked while the handoff turns the body under it.
                 if (actor->IsPlayerRef()) CameraYaw::Keep(h.state.stepTurn);
             }

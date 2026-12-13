@@ -53,6 +53,9 @@ struct Frame {
     RestTurn comTurn{};             // the COM's rest rotation
     // The pair clip left the graph this frame (its generator deactivated): the end's blend is over.
     bool clipGone = false;
+    // The player looks through their own eyes (ViewGuard::PlayerView). Nothing is handed over: the third-person body
+    // measured here is not what they see, and their heading is the view itself, which the body's turn would swing.
+    bool firstPerson = false;
 };
 void Update(State& state, std::uint64_t owner, int role, const Frame& frame);
 // Sampling or handing over (not yet stopped).
@@ -64,7 +67,8 @@ void Update(PairedSession::Ticket ticket, int role, RE::Actor* actor, RE::NiAVOb
     float clipTime, float duration, float delta, bool allowedExit, std::uint64_t copySequence, bool exitRequested,
     float exitBudget, const RE::NiPoint3& referenceTranslation = {}, bool abruptExit = false, bool locomotion = false,
     bool inheritedAir = false, const RestTurn& rootTurn = {}, RE::NiAVObject* com = nullptr,
-    const RE::NiPoint3& comReference = {}, const RestTurn& comTurn = {}, bool clipGone = false);
+    const RE::NiPoint3& comReference = {}, const RestTurn& comTurn = {}, bool clipGone = false,
+    bool firstPerson = false);
 // The heading change the role's last update handed over (State::stepTurn).
 float StepTurn(int role);
 // Drops bookkeeping only. Never teleports an actor back across a load.

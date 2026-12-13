@@ -142,6 +142,10 @@ CameraView Current() {
     default: return CameraView::kOther;
     }
 }
+CameraView PlayerView() {
+    const auto camera = Current();
+    return camera == CameraView::kOther ? last : camera;
+}
 bool AllowStart(int action) {
     if (action < 0 || action >= Actions::Count()) return true;
     // A selecting action plays nothing: the action its Flow picks is checked when it starts (0.12.287). Its own

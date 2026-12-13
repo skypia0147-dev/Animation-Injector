@@ -28,6 +28,9 @@
 namespace AnimationInjector::ViewGuard {
 // Main thread. The player camera's state as a view.
 CameraView Current();
+// Main thread. The view the player plays in: Current(), and while a scene camera shows (a kill camera) the first- or
+// third-person view it left and goes back to.
+CameraView PlayerView();
 // Main thread, the player's runner checking whether `action` may start: false when its view does not fit
 // the camera (MayStart). A selecting action always may: the action it picks is checked (0.12.287). No side effect:
 // a switch happens when the run has started (Update).

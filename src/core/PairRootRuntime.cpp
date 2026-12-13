@@ -7,6 +7,7 @@
 #include "runtime/ActionRegistry.h"
 #include "runtime/Carry.h"
 #include "runtime/PairFeatures.h"
+#include "runtime/ViewGuard.h"
 #include "Settings.h"
 #include <array>
 #include <atomic>
@@ -405,7 +406,8 @@ void Sample(float delta, bool afterRuntime) {
                 status.lastEnd == PairedSession::EndReason::kMovementRecovery,
                 PairFeatures::MovementRecoveryActive(ticket, actors[role]), live && participant.inheritedAir,
                 sample.rootTurn, sample.comReferenceValid ? scene->GetObjectByName(comName) : nullptr,
-                sample.comReference, sample.comTurn, sample.exited);
+                sample.comReference, sample.comTurn, sample.exited,
+                actor->IsPlayerRef() && ViewGuard::PlayerView() == CameraView::kFirst);
             // The player's view stays where it looked while the handoff turns the body under it.
             if (actor->IsPlayerRef()) CameraYaw::Keep(PairRootHandoff::StepTurn(role));
         }

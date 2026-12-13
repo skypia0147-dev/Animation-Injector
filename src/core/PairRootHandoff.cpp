@@ -147,6 +147,11 @@ void Update(State& state, std::uint64_t owner, int role, const Frame& frame) {
             state.armed = true;
         }
     }
+    // 12-14, a user's first-person kill moves: each ended with the view swung 14 to 63 degrees off the victim.
+    if (frame.firstPerson) {
+        Stop(state, "first-person-view");
+        return;
+    }
     if (!state.chosen) {
         // The bone that carries the clip's motion, as the pose stood when the end began.
         state.chosen = true;
@@ -309,7 +314,7 @@ void Update(PairedSession::Ticket ticket, int role, RE::Actor* actor, RE::NiAVOb
     float clipTime, float duration, float delta, bool allowedExit, std::uint64_t copySequence, bool exitRequested,
     float exitBudget, const RE::NiPoint3& referenceTranslation, bool abruptExit, bool locomotion, bool inheritedAir,
     const RestTurn& rootTurn, RE::NiAVObject* com, const RE::NiPoint3& comReference, const RestTurn& comTurn,
-    bool clipGone) {
+    bool clipGone, bool firstPerson) {
     if (role < 0 || role >= 2) return;
     auto& session = sessions[role];
     if (!(session.ticket == ticket)) session = {ticket, {}};
@@ -320,7 +325,7 @@ void Update(PairedSession::Ticket ticket, int role, RE::Actor* actor, RE::NiAVOb
     // A request number of 0 is never issued; the state's owner 0 means "none yet".
     Update(session.state, ticket.request ? ticket.request : ~std::uint64_t{0}, role,
         Frame{actor, root, referenceTranslation, delta, allowedExit, copySequence, exitRequested, exitBudget,
-            abruptExit, locomotion, inheritedAir, rootTurn, com, comReference, comTurn, clipGone});
+            abruptExit, locomotion, inheritedAir, rootTurn, com, comReference, comTurn, clipGone, firstPerson});
 }
 float StepTurn(int role) { return role >= 0 && role < 2 ? sessions[role].state.stepTurn : 0.0f; }
 }
