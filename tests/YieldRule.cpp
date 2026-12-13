@@ -31,5 +31,8 @@ int main() {
     using namespace AnimationInjector::Signals;
     assert(IsStagger(VariableName("Staggered")) && IsStagger("bai_staggered"));
     assert(!IsStagger("") && !IsStagger("Staggered") && !IsStagger(VariableName("Staggered2")));
+    // A block ends an attack from 0.2 s after the attack key on, whichever attack of the combo plays.
+    assert(!BlockEnds(5.0f, 5.0f) && !BlockEnds(5.19f, 5.0f));
+    assert(BlockEnds(5.21f, 5.0f) && BlockEnds(9.0f, 5.0f) && BlockEnds(5.0f, std::nullopt));
     std::cout << "yield rule passed\n";
 }

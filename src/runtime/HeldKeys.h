@@ -22,6 +22,9 @@ public:
     void Press(Key key, float now);
     void Release(Key key, float now);
     bool Held(Key key) const;
+    // When the player last asked for an attack: the last press of `attack` (the attack control), or the press that
+    // started the running action where a key of its own did. Unset when there was neither.
+    std::optional<float> LastAttackPress(Key attack) const;
     // The key whose press started the player's running action (a start or a key transition), and when it went down
     // (a tap, double or hold: the first press). Kept through on="end" and on="release" transitions.
     void SetChain(Key key, float downAt);
@@ -41,6 +44,7 @@ private:
     struct Record {
         Key key;
         bool down = false;
+        float downAt = 0.0f;
         float upAt = 0.0f;
     };
     Record* Find(Key key);

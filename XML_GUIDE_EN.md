@@ -97,6 +97,7 @@ With a weapon drawn, G does slash 1; pressing G again during it leads on to slas
 - A `<Pair>` is not ended (the engine holds it).
 - Give `signal="Staggered"` to an action that is a stagger. No dodge ends it, as with a vanilla stagger, and the condition `actorStatus="staggered"` holds, so another set can keep its attacks from starting during it.
 - An action playing in first person is not ended by a dodge (the dodge mods' events are in the third-person graph). A stagger ends it.
+- With `[Input] bBlockCancel = true` in `AnimationInjector.ini` (off by default), the player's block also ends an attack (an `attack=` action, or one between two attacks) at any time and the block plays. A block pressed within 0.2 s of the attack key does not, and has to be pressed again. Bows and crossbows, NPCs and actions that are not attacks are left out.
 
 **Attacks and power attacks** (measured with 1.0.9):
 

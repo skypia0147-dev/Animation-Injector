@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -43,5 +44,12 @@ inline std::set<std::string> Select(const std::vector<Transition>& wildcards, co
             if (r.event == t.event && Free(r)) chosen.insert(t.name);
     }
     return chosen;
+}
+// The player's block during an attack ([Input] bBlockCancel): at any time of it, but for a block pressed with the attack
+// key or right after it, which is a try at both keys together (2026-12-13 user decision). The time counts from the key,
+// not from the attack's start: a combo's next attack plays long after the press that asked for it.
+inline constexpr float kBlockAfterAttackKey = 0.2f;
+inline bool BlockEnds(float now, std::optional<float> attackPressedAt) {
+    return !attackPressedAt || now - *attackPressedAt >= kBlockAfterAttackKey;
 }
 }

@@ -32,7 +32,15 @@ int main() {
     // A release seen before the press that started the action (an old one) does not end it.
     t.SetChain(attack, 7.0f);
     assert(near(t.ChainHeldTime(7.5f), 0.5f));
+    // The last time an attack was asked for (block cancel): its control's press, or the running action's own key.
+    assert(near(*t.LastAttackPress(attack), 7.0f));
+    t.Press(attack, 8.0f);
+    t.Release(attack, 8.1f);
+    assert(near(*t.LastAttackPress(attack), 8.0f));
+    t.SetChain(g, 9.0f);
+    assert(near(*t.LastAttackPress(attack), 9.0f));
     t.Reset();
+    assert(!t.LastAttackPress(attack));
     assert(!t.Chain() && !t.Held(pad) && t.ChainHeldTime(10) < 0);
     std::cout << "HeldKeys ok\n";
     return 0;

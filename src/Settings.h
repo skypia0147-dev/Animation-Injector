@@ -21,6 +21,7 @@ struct FrameworkSettings {
     // [Input] Press kinds of starts (runtime/PressKinds.h), in seconds.
     float pressHoldTime = 0.2f;
     float pressDoubleWindow = 0.25f;
+    bool blockCancel = false;  // a block of the player's ends an attack at any time (core/ActionYield.h)
     // [Camera]
     float switchZoom = 0.5f;  // third-person zoom of a first-person start before any zoom of the player's was seen
     // [Compatibility]

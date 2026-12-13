@@ -402,6 +402,19 @@ Declared BuildDeclarations() {
     for (auto& spec : d.specs)
         spec.yields = !spec.paired.enabled && !spec.Part() && !spec.CreatureAction() && !spec.clips.empty() &&
                       !Signals::IsStagger(spec.signal);
+    for (int a = 0; a < static_cast<int>(d.specs.size()); ++a) {
+        auto& spec = d.specs[a];
+        if (!spec.yields) continue;
+        // Between attacks: one leads here, and one of its own transitions leads to one.
+        const auto& in = d.incomingLinks[a];
+        const bool between = std::any_of(in.begin(), in.end(), [&](const auto& link) {
+            return d.specs[link.first].attack.enabled;
+        }) && std::any_of(spec.links.begin(), spec.links.end(), [&](const ActionLinkSpec& link) {
+            const auto to = d.ids.find(link.action);
+            return to != d.ids.end() && d.specs[to->second].attack.enabled;
+        });
+        spec.blockCancels = spec.attack.enabled || between;
+    }
     logger::info("[ActionYield] actions a dodge of another mod or a stagger ends: {} of {}",
         std::count_if(d.specs.begin(), d.specs.end(), [](const ActionSpec& s) { return s.yields; }), d.specs.size());
     d.loadMs = std::chrono::duration<double, std::milli>(Clock::now() - loadStart).count();

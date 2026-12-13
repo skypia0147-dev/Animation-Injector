@@ -51,6 +51,7 @@ void FrameworkSettings::Load() {
     switchZoom = std::clamp(ini.Float(L"Camera", L"fSwitchZoom", 0.5f), -1.0f, 2.0f);
     pressHoldTime = std::clamp(ini.Float(L"Input", L"fPressHoldTime", 0.2f), 0.05f, 2.0f);
     pressDoubleWindow = std::clamp(ini.Float(L"Input", L"fPressDoubleWindow", 0.25f), 0.05f, 2.0f);
+    blockCancel = ini.Bool(L"Input", L"bBlockCancel", false);
     nativePairAlignment = std::clamp(ini.Int(L"Compatibility", L"iNativePairAlignment", 2), 0, 2);
     pairEndPosition = std::clamp(ini.Int(L"Compatibility", L"iPairEndPosition", 2), 0, 2);
     followTdm = ini.Bool(L"Compatibility", L"bFollowTDM", true);
@@ -68,8 +69,9 @@ void FrameworkSettings::Load() {
         spdlog::flush_on(spdlog::level::debug);
     }
     logger::info("[Settings] framework: inject={} stateIdBase={} priority={} convertAnnotations={} debug={} "
-                 "nativePairAlignment={} pairEndPosition={}",
-        injectState, stateIdBase, wildcardPriority, convertAnnotations, debug, nativePairAlignment, pairEndPosition);
+                 "nativePairAlignment={} pairEndPosition={} blockCancel={}",
+        injectState, stateIdBase, wildcardPriority, convertAnnotations, debug, nativePairAlignment, pairEndPosition,
+        blockCancel);
 }
 
 namespace Declarations {

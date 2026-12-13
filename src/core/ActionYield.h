@@ -12,6 +12,8 @@
 // (armorOn, an iframe) keeps the event from coming here (core/PlayerHooks).
 // Every action gives way (2026-12-13 user decision), but for pairs, which the engine holds, and stagger actions
 // (signal="Staggered"), which hold the actor as a vanilla stagger does (ActionSpec::yields).
+// With [Input] bBlockCancel the player's blockStart ends an attack, or an action between two, the same way and the block
+// plays (2026-12-13 user decision; off by default). When: YieldRule::BlockEnds. The engine sends it once, at the press.
 namespace AnimationInjector::ActionYield {
 // A graph of the third-person character project, before it is injected: the events of core/YieldRule.h are read.
 void Collect(RE::hkbBehaviorGraph* graph);

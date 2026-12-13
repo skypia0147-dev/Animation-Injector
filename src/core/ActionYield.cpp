@@ -4,9 +4,13 @@
 #include "core/HavokLayout.h"
 #include "core/NodeFactory.h"
 #include "core/YieldRule.h"
+#include "Settings.h"
 #include "runtime/ActionLinks.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/ActionRunner.h"
+#include "runtime/GameControls.h"
+#include "runtime/HeldKeys.h"
+#include "runtime/InputSink.h"
 #include "runtime/MainThread.h"
 #include "runtime/ViewGuard.h"
 #include <atomic>
@@ -27,6 +31,26 @@ std::vector<YieldRule::Transition> Read(RE::hkbBehaviorGraph* graph, const void*
         list.push_back({t.eventId, NodeFactory::EventNameOf(graph, t.eventId), t.flags, t.condition != nullptr});
     }
     return list;
+}
+
+// A bow's or crossbow's aim asks for the same event.
+bool Aims(RE::Actor* actor) {
+    for (const bool left : {false, true}) {
+        const auto* form = actor->GetEquippedObject(left);
+        const auto* weapon = form ? form->As<RE::TESObjectWEAP>() : nullptr;
+        if (weapon && (weapon->IsBow() || weapon->IsCrossbow())) return true;
+    }
+    return false;
+}
+// Main thread. The keys were read before the game got them (core/InputDispatchHook).
+bool BlockInTime() {
+    const auto pressed = HeldKeys::Get().LastAttackPress(
+        {HeldKeys::Source::kControl, static_cast<std::uint32_t>(GameControl::kRightAttack)});
+    const float now = InputSink::Get()->Now();
+    const bool ends = YieldRule::BlockEnds(now, pressed);
+    logger::debug("[ActionYield] a block {:.2f}s after the attack key: ends the attack={}",
+        pressed ? now - *pressed : -1.0f, ends);
+    return ends;
 }
 }
 
@@ -70,7 +94,9 @@ bool Deferred(RE::Actor* actor, const RE::BSFixedString& event, const std::vecto
     if (!actor || event.empty()) return false;
     // The player's stagger. An NPC's staggerStart is a wildcard of the root machine and needs no help.
     static const RE::BSFixedString stagger{"StaggerPlayer"};
-    if (event != stagger) {
+    static const RE::BSFixedString blockStart{"blockStart"};
+    const bool block = event == blockStart && FrameworkSettings::Get().blockCancel && actor->IsPlayerRef();
+    if (event != stagger && !block) {
         if (!any.load(std::memory_order_acquire)) return false;
         std::shared_lock guard(lock);
         if (!events.contains(event.c_str())) return false;
@@ -78,6 +104,7 @@ bool Deferred(RE::Actor* actor, const RE::BSFixedString& event, const std::vecto
     const int action = Actions::YieldingAction(actor);
     // An action whose own transition waits for this event takes it (runtime/ActionLinks).
     if (action < 0 || ActionLinks::ClaimsEvent(actor->GetHandle(), event)) return false;
+    if (block && (!Actions::Spec(action).blockCancels || Aims(actor))) return false;
     // A start on this event whose conditions hold takes it (For Honor in Skyrim's staggers). One whose conditions do
     // not leaves it to the graph, so the action ends as without that start.
     if (std::any_of(starts.begin(), starts.end(),
@@ -87,9 +114,10 @@ bool Deferred(RE::Actor* actor, const RE::BSFixedString& event, const std::vecto
         Actions::ResendOnMain(actor, event);
         return true;
     }
+    if (block && !BlockInTime()) return false;
     // The events are the third-person graph's: in first person no dodge would play in the action's place (12-13:
-    // Dodge - MCO's event moves nobody there).
-    if (event != stagger && actor->IsPlayerRef() && ViewGuard::Current() == CameraView::kFirst) return false;
+    // Dodge - MCO's event moves nobody there). The block is in both graphs.
+    if (event != stagger && !block && actor->IsPlayerRef() && ViewGuard::Current() == CameraView::kFirst) return false;
     if (auto* runner = Actions::RunnerFor(actor, action, false)) runner->YieldTo(event);
     return false;
 }

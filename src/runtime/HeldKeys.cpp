@@ -12,10 +12,11 @@ const Tracker::Record* Tracker::Find(Key key) const {
     return nullptr;
 }
 
-void Tracker::Press(Key key, float) {
+void Tracker::Press(Key key, float now) {
     auto* r = Find(key);
     if (!r) r = &_records.emplace_back(Record{key});
     r->down = true;
+    r->downAt = now;
 }
 
 void Tracker::Release(Key key, float now) {
@@ -28,6 +29,13 @@ void Tracker::Release(Key key, float now) {
 bool Tracker::Held(Key key) const {
     const auto* r = Find(key);
     return r && r->down;
+}
+
+std::optional<float> Tracker::LastAttackPress(Key attack) const {
+    std::optional<float> last;
+    if (const auto* r = Find(attack)) last = r->downAt;
+    if (_chain && (!last || _chainDownAt > *last)) last = _chainDownAt;
+    return last;
 }
 
 void Tracker::SetChain(Key key, float downAt) {
