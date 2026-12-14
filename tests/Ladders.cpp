@@ -386,7 +386,7 @@ int main() {
             // One file on its own (the checker): its <Locomotion> whatever its name.
             std::vector<ActionSpec> one;
             LocomotionSpec fileOwn;
-            Check(Declarations::LoadXmlFile(root / L"A Mod" / L"a.xml", one, events, fileOwn) &&
+            Check(Declarations::LoadXmlFile(root / L"A Mod" / L"a.xml", one, &events, &fileOwn) &&
                       !fileOwn.Applies(LadderSet::kBow) && fileOwn.Use(TreeWeapon::k2HW) == TreeUse::kShared,
                 "LoadXmlFile returns the file's own <Locomotion>");
         }

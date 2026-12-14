@@ -36,7 +36,6 @@ static_assert(sizeof(PointerMap) == 0x10);
 constexpr std::uint64_t kFreeKey = ~0ull;
 
 bool g_renumber = true;
-bool g_installed = false;
 bool g_loadInstalled = false;
 std::mutex g_countedLock;
 // What the injection pass said about a graph right before the engine numbers it. A graph object's address comes back
@@ -244,11 +243,9 @@ void Install(bool a_renumber) {
     const bool load = REL::Module::IsAE()
                           ? HookSite<LoadNumberingAE>(kLoadCaller, loadPlace, kLoadNumber, "NodeIdRenumber load")
                           : HookSite<LoadNumberingSE>(kLoadCaller, loadPlace, kLoadNumber, "NodeIdRenumber load");
-    g_installed = link || load;
     g_loadInstalled = load;
     logger::info("[NodeIdRenumber] installed link={} load={} renumber={}", link, load, a_renumber);
 }
-bool Installed() { return g_installed; }
 bool Active() { return g_loadInstalled && g_renumber; }
 std::size_t Machines(const std::vector<RE::hkbNode*>& a_nodes) {
     std::size_t machines = 0;
@@ -349,96 +346,3 @@ std::size_t BrokenMachines(RE::hkbBehaviorGraph* a_graph, const std::vector<RE::
 }
 
 }  // namespace AnimationInjector::NodeIdRenumber
-
-namespace AnimationInjector::NodeIdStress {
-
-namespace {
-// A copy of a_template with nothing of its own: no states, transitions, bindings or events. Never activated.
-RE::hkbStateMachine* EmptyMachine(const RE::hkbStateMachine* a_template, const char* a_name) {
-    using namespace NodeFactory;
-    auto* machine = static_cast<RE::hkbStateMachine*>(AllocZero(sizeof(RE::hkbStateMachine)));
-    if (!machine) return nullptr;
-    std::memcpy(machine, a_template, sizeof(RE::hkbStateMachine));
-    auto clear = [](auto& member) { std::memset(&member, 0, sizeof(member)); };
-    machine->memSizeAndFlags = 0xFFFF;
-    machine->referenceCount = 0x4000;
-    clear(machine->variableBindingSet);
-    EmptyArray(machine->cachedBindables);
-    machine->areBindablesCached = false;
-    machine->userData = 0;
-    MakeString(machine->name, a_name);
-    machine->id = 0xFFFF;
-    machine->cloneState = RE::hkbNode::CloneState::kDefault;
-    clear(machine->eventToSendWhenStateOrTransitionChanges);
-    machine->eventToSendWhenStateOrTransitionChanges.id = RE::hkbEventBase::kNull;
-    clear(machine->startStateChooser);
-    machine->returnToPreviousStateEventID = -1;
-    machine->randomTransitionEventID = -1;
-    machine->transitionToNextHigherStateEventID = -1;
-    machine->transitionToNextLowerStateEventID = -1;
-    machine->syncVariableIndex = -1;
-    machine->isActive = false;
-    EmptyArray(machine->states);
-    clear(machine->wildcardTransitions);
-    EmptyArray(machine->activeTransitions);
-    EmptyArray(machine->transitionFlags);
-    EmptyArray(machine->wildcardTransitionFlags);
-    EmptyArray(machine->delayedTransitions);
-    machine->timeInState = 0;
-    machine->lastLocalTime = 0;
-    machine->stateOrTransitionChanged = false;
-    machine->echoNextUpdate = false;
-    NoteCreatedNode();
-    return machine;
-}
-constexpr std::int32_t kStressStateId = 0x3FFF0000;
-}  // namespace
-
-std::size_t Inflate(
-    RE::hkbBehaviorGraph* a_graph, RE::hkbStateMachine* a_machine, std::size_t a_count, std::size_t a_machineEvery) {
-    const std::size_t kMachineEvery = std::max<std::size_t>(1, a_machineEvery);
-    using namespace NodeFactory;
-    if (!a_graph || !a_machine || a_count == 0) return 0;
-    const auto started = std::chrono::steady_clock::now();
-    auto* container = EmptyMachine(a_machine, "AI_NodeIdStress");
-    if (!container) return 0;
-    // A clip of the graph to copy: the dummy clips name an animation it already binds and never play.
-    RE::hkbClipGenerator* clipTemplate = nullptr;
-    for (auto* node : GraphInjector::AllNodes(a_machine))
-        if (SameVTable(node, RE::VTABLE_hkbClipGenerator)) {
-            clipTemplate = static_cast<RE::hkbClipGenerator*>(node);
-            break;
-        }
-    if (!clipTemplate) return 0;
-    auto** states = static_cast<RE::hkbStateMachine::StateInfo**>(AllocZero(sizeof(void*) * a_count));
-    if (!states) return 0;
-    // Like a real graph, most nodes are not state machines (a test game's 0_master: 1164 of 7297): one in kMachineEvery.
-    // The clips come first so the machines are numbered last and are the ones whose ids wrap.
-    const std::size_t machineCount = a_count / kMachineEvery;
-    const std::size_t clipCount = a_count - machineCount;
-    std::size_t made = 0, machines = 0;
-    for (; made < a_count; ++made) {
-        RE::hkbGenerator* dummy = nullptr;
-        if (made < clipCount)
-            dummy = MakeClip("AI_NodeIdStressClip", clipTemplate->animationName.c_str(),
-                clipTemplate->animationBindingIndex, MakeTriggerArray({}), clipTemplate, false);
-        else if (auto* machine = EmptyMachine(a_machine, "AI_NodeIdStressNode")) {
-            dummy = reinterpret_cast<RE::hkbGenerator*>(machine);
-            ++machines;
-        }
-        if (!dummy) break;
-        states[made] = reinterpret_cast<RE::hkbStateMachine::StateInfo*>(
-            MakeState("AI_NodeIdStressState", static_cast<std::int32_t>(made), dummy, nullptr));
-    }
-    OwnArray(container->states, states, static_cast<std::int32_t>(made));
-    a_machine->states.push_back(reinterpret_cast<RE::hkbStateMachine::StateInfo*>(
-        MakeState("AI_NodeIdStress", kStressStateId, reinterpret_cast<RE::hkbGenerator*>(container), nullptr)));
-    logger::warn(
-        "[NodeIdStress] test mode: {} nodes added to '{}' ({} empty state machines, {} idle clips; iNodeIdStressNodes) "
-        "ms={:.1f}",
-        made + 1, NodeName(a_machine) ? NodeName(a_machine) : "?", machines + 1, made - machines,
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
-    return made + 1;
-}
-
-}  // namespace AnimationInjector::NodeIdStress

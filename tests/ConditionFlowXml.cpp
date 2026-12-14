@@ -6,6 +6,13 @@
 #include <string>
 #include <utility>
 using namespace AnimationInjector;
+// A <Check> of a single value.
+bool ReadOne(pugi::xml_node check, ConditionFlowXml::Predicate& out, std::string& error) {
+    std::vector<ConditionFlowXml::Predicate> read;
+    if (!ConditionFlowXml::ReadChecks(check, read, error) || read.size() != 1) return false;
+    out = std::move(read[0]);
+    return true;
+}
 void Check(bool ok) {
     if (!ok) std::abort();
 }
@@ -14,7 +21,7 @@ bool Read(const std::string& xml, ConditionFlowXml::Predicate& out) {
     pugi::xml_document doc;
     Check(doc.load_string(xml.c_str()));
     std::string error;
-    const bool ok = ConditionFlowXml::ReadCheck(doc.document_element(), out, error);
+    const bool ok = ReadOne(doc.document_element(), out, error);
     Check(ok == error.empty());
     return ok;
 }

@@ -38,9 +38,8 @@ struct Result {
 // Installs the two call-site hooks after the engine's numbering functions (hkbBehaviorGraph link and the graph load
 // path). Each site is checked for this runtime first (a call to the expected function); a site that differs is left
 // unhooked and logged. The hooks always check a graph past the limit (BrokenMachines); they renumber it only when
-// a_renumber is true ([Debug] bNodeIdRenumber), so the engine's own numbering can be measured as a negative control.
+// a_renumber is true ([Compatibility] bNodeIdRenumber), so the engine's own numbering can be measured as a negative control.
 void Install(bool a_renumber);
-bool Installed();
 // The graph load path is hooked and renumbering is on: a character graph past the node id limit will be renumbered,
 // so what has to fit is its state machines (core/GraphInjector's node budget, the loading panel).
 bool Active();
@@ -63,17 +62,3 @@ Result Renumber(RE::hkbBehaviorGraph* a_graph, const std::vector<RE::hkbNode*>& 
 std::size_t BrokenMachines(RE::hkbBehaviorGraph* a_graph, const std::vector<RE::hkbNode*>& a_nodes);
 
 }  // namespace AnimationInjector::NodeIdRenumber
-
-// Test mode ([Debug] iNodeIdStressNodes = N, 0 = off): adds N inert nodes to the third-person 0_master before the
-// engine numbers it, so a small load order passes the id limit. They hang under one extra state of a_machine that no
-// transition enters; they only take ids. One in eight is an empty state machine, as in a real graph (2026-11-09: all
-// machines made 66165 of them, more than there are ids, so nothing could be renumbered); numbered last, their wrapped
-// ids make machines share ids. Negative control: with renumbering off BrokenMachines is above 0, with it on 0.
-namespace AnimationInjector::NodeIdStress {
-
-// a_machineEvery: one node in that many is a state machine ([Debug] iNodeIdStressMachineEvery; 2 takes the machines
-// past the positive ids, the case LayoutFor splits).
-std::size_t Inflate(
-    RE::hkbBehaviorGraph* a_graph, RE::hkbStateMachine* a_machine, std::size_t a_count, std::size_t a_machineEvery);
-
-}  // namespace AnimationInjector::NodeIdStress

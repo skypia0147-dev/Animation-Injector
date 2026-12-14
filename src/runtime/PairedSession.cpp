@@ -875,8 +875,7 @@ void Update(float a_gameDelta) {
                     actor->GetFormID(), static_cast<int>(before), air, inherited, air);
             }
             TracePlacement(copy.ticket.request, "before-native-start", 0, self.get(), target.get());
-            PairedStartHooks::Attempt trace(
-                copy.ticket.request, request.initiator, request.target, request.actionIndex, leftPair == 2);
+            PairedStartHooks::Attempt attempt(copy.ticket.request, leftPair == 2);
             return process && idle && target &&
                    process->SetupSpecialIdle(
                        self.get(), RE::DEFAULT_OBJECT::kActionIdle, idle, true, true, target.get());

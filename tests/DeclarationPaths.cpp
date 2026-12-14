@@ -2,6 +2,7 @@
 // them must not throw. path::string() threw there, and the declarations load in the background, so the
 // exception came back uncaught in the first reader's thread and ended the game.
 #include "Settings.h"
+#include "runtime/TextUtil.h"
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -37,11 +38,11 @@ int main() {
         const auto actions = Declarations::LoadAllFrom(root, &events);
         Check(actions.size() == 2, "both files load");
         // The source names the file in UTF-8 (the log is UTF-8); the action is named after its set.
-        const auto thaiText = Declarations::PathText(thai);
+        const auto thaiText = TextUtil::Path(thai);
         const bool named = std::any_of(actions.begin(), actions.end(),
             [&](const ActionSpec& a) { return a.id == "ThaiFolder_ThaiFolder" && a.source == thaiText; });
         Check(named, "the source is the UTF-8 path");
-        Check(thaiText.find("\xE0\xB8\x81") != std::string::npos, "PathText is UTF-8");
+        Check(thaiText.find("\xE0\xB8\x81") != std::string::npos, "TextUtil::Path is UTF-8");
         // A broken file in such a folder is skipped with its log line, not thrown.
         {
             std::ofstream broken(root / L"กข Mod" / L"brokenก.xml", std::ios::binary);

@@ -6,11 +6,10 @@
 //   kDirectionVariable  Direction while moving, held while the speed is 0 (a diagonal stop ends with the engine
 //                  turning Direction to the straight side in one frame, 11-15). An opposite turn (TurnStep) holds it
 //                  one frame more and cross-blends from the old side (CyclicFreeze / CyclicCrossBlend).
-//   kOffVariable   the own trees' switches: 0 on, 1 off (LocomotionGraph::Toggle).
 //
 // Once a frame for every actor, before the engine updates it (Character::Update for NPCs, PlayerCharacter's
-// UpdateAnimation for the player; see Install), in each of its graphs that has kDirectionVariable or kOffVariable, the
-// inactive ones too: the player's third-person graph keeps stepping in first person (11-20). Nothing is read until a
+// UpdateAnimation for the player; see Install), in each of its graphs that has kDirectionVariable or
+// kLadderSpeedVariable, the inactive ones too: the player's third-person graph keeps stepping in first person (11-20). Nothing is read until a
 // graph was bound; after that an actor whose graphs have neither costs two failed lookups per graph.
 // The walk / run split (the AI_Gait axis, until 1.1.5) was removed in 1.1.6 (12-04, user decision): the direction
 // blenders are vanilla's.
@@ -43,17 +42,6 @@ void ResetOnLoad();
 // is not bound to Direction.
 bool RebindDirection(RE::hkbBehaviorGraph* graph, RE::hkbNode* cyclic);
 
-// The switches at the places where an own tree replaced vanilla's node (core/OwnLocomotion.h Switch): an int
-// variable, 0 while <Locomotion> is on and 1 while LocomotionGraph::Toggle turned it off, written per actor each frame.
-inline constexpr const char* kOffVariable = "AI_LocomotionOff";
-// Graph pass. A vanilla hkbManualSelectorGenerator of `graph` whose selectedGeneratorIndex is bound to an int
-// variable: the first one noted is the sample the switches are copied from (the node, and its binding).
-void NoteSwitchSample(RE::hkbBehaviorGraph* graph, RE::hkbNode* selector);
-const RE::hkbNode* SwitchSample();
-// Graph pass. Binds a switch's selectedGeneratorIndex to kOffVariable, adding the variable to `graph` once: a new
-// set with the sample's one binding pointed at it. False: no sample, or the graph data is not as expected.
-bool BindSwitch(RE::hkbBehaviorGraph* graph, RE::hkbNode* selector);
-
 // The walk/run speed ladders' axis (runtime/MoveHold.h LadderHold): SpeedSampled, except that around a lower action
 // (the turns) it keeps the run the actor had, so the upper body, which the locomotion below shows, keeps running
 // (12-04 user decision: the turns only), and the player's stop holds it through the stand (12-07: any stop).
@@ -72,7 +60,5 @@ void NoteLadderClips(RE::hkbNode* ladder);
 float LadderClipStep(const RE::hkbClipGenerator* clip, const RE::hkbContext& context);
 // The per-actor update hook. Plugin load.
 void Install();
-// LocomotionGraph::Toggle: off = the switches pick vanilla's nodes and the direction blends follow Direction (vanilla).
-void SetEnabled(bool on);
 
 }  // namespace AnimationInjector::LocomotionDrive

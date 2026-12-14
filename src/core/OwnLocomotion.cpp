@@ -298,15 +298,10 @@ void LogFiles(const Prefixes& p, const std::vector<std::string>& own, const std:
     if (!fallbackList.empty()) logger::info("[Tree] no {} file, plays the {} one: {}", p.To(), p.From(), fallbackList);
 }
 
-bool IsSwitch(RE::hkbNode* node) {
-    return node && NodeFactory::SameVTable(node, RE::VTABLE_hkbManualSelectorGenerator) &&
-           std::strncmp(NodeFactory::NodeName(node), "AI_Switch_", 10) == 0;
-}
-
 bool IsTag(RE::hkbNode* node) { return node && NodeFactory::SameVTable(node, RE::VTABLE_BSiStateTaggingGenerator); }
 
 // 2HW: 2HW_iStateGen plays the copy; 2HW sneaking's upper body plays the copy's direction blend.
-Built Build2HW(const Prefixes& p, RE::hkbBehaviorGraph* graph, RE::hkbCharacter* character, const Found& found,
+Built Build2HW(const Prefixes& p, RE::hkbCharacter* character, const Found& found,
     std::vector<AnimData::ClipCopy>& copies, const std::function<bool(std::size_t)>& room) {
     Built out;
     if (!IsTag(found.tag2HW) || !IsTag(found.tag2HM)) {
@@ -338,10 +333,8 @@ Built Build2HW(const Prefixes& p, RE::hkbBehaviorGraph* graph, RE::hkbCharacter*
 
     // Hook up: 2HW locomotion, then the upper body of 2HW sneaking.
     const std::string before = NodeFactory::NodeName(hw->pDefaultGenerator);
-    auto* walk = Switch(graph, cyclic, reinterpret_cast<RE::hkbNode*>(hw->pDefaultGenerator), "AI_Switch_2HW", room);
-    out.nodes += walk != cyclic;
-    hw->pDefaultGenerator = reinterpret_cast<RE::hkbGenerator*>(walk);
-    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(walk));
+    hw->pDefaultGenerator = reinterpret_cast<RE::hkbGenerator*>(cyclic);
+    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(cyclic));
     std::string sneakNote = "Sneak2HW_DirectionBlend not found; 2HW sneaking keeps its arm blend";
     if (found.sneak2HW && NodeFactory::SameVTable(found.sneak2HW, RE::VTABLE_hkbBlenderGenerator)) {
         auto* sneak = reinterpret_cast<BlenderGeneratorLayout*>(found.sneak2HW);
@@ -349,11 +342,8 @@ Built Build2HW(const Prefixes& p, RE::hkbBehaviorGraph* graph, RE::hkbCharacter*
         for (int i = 0; i < sneak->children._size; ++i) {
             auto* child = sneak->children._data[i];
             if (child && NodeNamed(child->generator, "2HW_LocomotionArmBlend")) {
-                auto* upper = Switch(
-                    graph, direction, reinterpret_cast<RE::hkbNode*>(child->generator), "AI_Switch_Sneak2HW", room);
-                out.nodes += upper != direction;
-                child->generator = reinterpret_cast<RE::hkbGenerator*>(upper);
-                NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(upper));
+                child->generator = reinterpret_cast<RE::hkbGenerator*>(direction);
+                NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(direction));
                 sneakNote = "2HW sneaking's upper body plays 2HW_Direction_Blend";
                 break;
             }
@@ -367,7 +357,7 @@ Built Build2HW(const Prefixes& p, RE::hkbBehaviorGraph* graph, RE::hkbCharacter*
 }
 
 // H2H: a copy of 1HM_iStateGen over the tree copy; state 0 of the weapon state machine plays it.
-Built BuildH2H(const Prefixes& p, RE::hkbBehaviorGraph* graph, RE::hkbCharacter* character, const Found& found,
+Built BuildH2H(const Prefixes& p, RE::hkbCharacter* character, const Found& found,
     std::vector<AnimData::ClipCopy>& copies, const std::function<bool(std::size_t)>& room) {
     Built out;
     const int unarmed = TreeKindOf(TreeWeapon::kH2H).handType;
@@ -425,14 +415,10 @@ Built BuildH2H(const Prefixes& p, RE::hkbBehaviorGraph* graph, RE::hkbCharacter*
     std::memcpy(copy, found.tag1HM, sizeof(StateTaggingLayout));
     NodeFactory::InitRefObj(copy, RE::VTABLE_BSiStateTaggingGenerator);
     CopyNodeBase(copy, "H2H_iStateGen");
-    // The switch goes under the tagging generator, as 2HW's does: with the switch between the state and the tagging
-    // generators the actor's iState read 0 while unarmed (11-20: SpeedSampled 217 for 243 running backward), on and
-    // off alike. The engine takes iState from a tagging generator the state plays directly.
-    auto* unarmedTree =
-        Switch(graph, cyclic, reinterpret_cast<RE::hkbNode*>(tag->pDefaultGenerator), "AI_Switch_H2H", room);
-    out.nodes += unarmedTree != cyclic;
-    reinterpret_cast<StateTaggingLayout*>(copy)->pDefaultGenerator = reinterpret_cast<RE::hkbGenerator*>(unarmedTree);
-    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(unarmedTree));
+    // The state plays it directly: with a node between the two the actor's iState read 0 while unarmed (11-20:
+    // SpeedSampled 217 for 243 running backward). The engine takes iState from a tagging generator the state plays.
+    reinterpret_cast<StateTaggingLayout*>(copy)->pDefaultGenerator = reinterpret_cast<RE::hkbGenerator*>(cyclic);
+    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(cyclic));
     NodeFactory::NoteCreatedNode();
     ++out.nodes;
     state->generator = reinterpret_cast<RE::hkbGenerator*>(copy);
@@ -447,14 +433,14 @@ Built BuildH2H(const Prefixes& p, RE::hkbBehaviorGraph* graph, RE::hkbCharacter*
 }
 }  // namespace
 
-Built Build(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacter* character, const Found& found,
-    std::vector<AnimData::ClipCopy>& copies, const std::function<bool(std::size_t)>& room) {
+Built Build(TreeWeapon weapon, RE::hkbCharacter* character, const Found& found, std::vector<AnimData::ClipCopy>& copies,
+    const std::function<bool(std::size_t)>& room) {
     const Prefixes p(weapon);
-    return weapon == TreeWeapon::k2HW ? Build2HW(p, graph, character, found, copies, room)
-                                      : BuildH2H(p, graph, character, found, copies, room);
+    return weapon == TreeWeapon::k2HW ? Build2HW(p, character, found, copies, room)
+                                      : BuildH2H(p, character, found, copies, room);
 }
 
-Built BuildBlock(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacter* character, RE::hkbNode* selector,
+Built BuildBlock(TreeWeapon weapon, RE::hkbCharacter* character, RE::hkbNode* selector,
     std::vector<AnimData::ClipCopy>& copies, const std::function<bool(std::size_t)>& room) {
     Built out;
     const Prefixes p(weapon);
@@ -491,11 +477,8 @@ Built BuildBlock(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacte
     std::vector<std::string> ownFiles, fallback;
     std::size_t clips = 0;
     auto* cyclic = CopyTree(p, character, source, copies, out, ownFiles, fallback, clips);
-    auto* blocking = Switch(graph, cyclic, reinterpret_cast<RE::hkbNode*>(g._data[shared]),
-        weapon == TreeWeapon::k2HW ? "AI_Switch_Block2HW" : "AI_Switch_BlockH2H", room);
-    out.nodes += blocking != cyclic;
-    g._data[own] = reinterpret_cast<RE::hkbGenerator*>(blocking);
-    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(blocking));
+    g._data[own] = reinterpret_cast<RE::hkbGenerator*>(cyclic);
+    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(cyclic));
     logger::info(
         "[Tree] {} use=\"own\" (block): Shd_Locomotion_MSG entry {} -> {}{} ({} nodes, {} clips); {} {} files, "
         "{} files fall back to {}",
@@ -503,42 +486,7 @@ Built BuildBlock(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacte
     return out;
 }
 
-RE::hkbNode* Switch(RE::hkbBehaviorGraph* graph, RE::hkbNode* mod, RE::hkbNode* vanilla, const char* name,
-    const std::function<bool(std::size_t)>& room) {
-    const auto keep = [&](const char* reason) {
-        logger::warn("[Tree] {}: {}; with <Locomotion> off this place keeps the mod's node", name, reason);
-        return mod;
-    };
-    const auto* sample = LocomotionDrive::SwitchSample();
-    if (!mod || !vanilla || mod == vanilla) return mod;
-    if (!sample || !NodeFactory::SameVTable(sample, RE::VTABLE_hkbManualSelectorGenerator))
-        return keep("no vanilla selector bound to an int variable was found");
-    if (!graph) return keep("its graph is not known");
-    if (!room(1)) return keep("one more node does not fit the node id budget");
-    auto* node = static_cast<RE::hkbNode*>(NodeFactory::AllocZero(sizeof(Havok::ManualSelectorLayout)));
-    std::memcpy(node, sample, sizeof(Havok::ManualSelectorLayout));
-    NodeFactory::InitRefObj(node, RE::VTABLE_hkbManualSelectorGenerator);
-    std::memset(&node->variableBindingSet, 0, sizeof(node->variableBindingSet));  // BindSwitch gives it its own
-    std::memset(&node->name, 0, sizeof(node->name));
-    NodeFactory::MakeString(node->name, name);
-    NodeFactory::EmptyArray(node->cachedBindables);
-    node->areBindablesCached = false;
-    auto* layout = reinterpret_cast<Havok::ManualSelectorLayout*>(node);
-    auto* data = static_cast<RE::hkbGenerator**>(NodeFactory::AllocZero(2 * sizeof(RE::hkbGenerator*)));
-    data[0] = reinterpret_cast<RE::hkbGenerator*>(mod);
-    data[1] = reinterpret_cast<RE::hkbGenerator*>(vanilla);
-    NodeFactory::OwnArray(layout->generators, data, 2);
-    layout->selectedGeneratorIndex = 0;
-    layout->currentGeneratorIndex = 0;
-    if (!LocomotionDrive::BindSwitch(graph, node)) return keep("its binding could not be made");
-    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(mod));
-    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(vanilla));
-    NodeFactory::NoteCreatedNode();
-    return node;
-}
-
-bool FullBodyArms(RE::hkbBehaviorGraph* graph, RE::hkbNode* armPose, RE::hkbNode* readied, RE::hkbNode* blend,
-    const std::function<bool(std::size_t)>& room) {
+bool FullBodyArms(RE::hkbNode* armPose, RE::hkbNode* readied, RE::hkbNode* blend) {
     const auto fail = [](const std::string& reason) {
         logger::warn(
             "[Tree] H2H use=\"own\" (arms): {}; unarmed keeps the H2H_LocomotionPose arms while moving", reason);
@@ -559,15 +507,14 @@ bool FullBodyArms(RE::hkbBehaviorGraph* graph, RE::hkbNode* armPose, RE::hkbNode
             return fail(fmt::format("state {} of H2H_SprintPoseBehavior is not a state", i));
         auto* generator = reinterpret_cast<RE::hkbNode*>(info->generator);
         // Done already (another character project shares the template).
-        if (generator == readied || IsSwitch(generator)) return true;
+        if (generator == readied) return true;
         if (generator && NodeFactory::SameVTable(generator, RE::VTABLE_hkbClipGenerator) &&
             _stricmp(NodeFactory::NodeName(generator), "H2H_LocomotionPose") == 0)
             state = info;
     }
     if (!state) return fail("no state of H2H_SprintPoseBehavior plays the clip H2H_LocomotionPose");
-    auto* arms = Switch(graph, readied, reinterpret_cast<RE::hkbNode*>(state->generator), "AI_Switch_H2HArms", room);
-    state->generator = reinterpret_cast<RE::hkbGenerator*>(arms);
-    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(arms));
+    state->generator = reinterpret_cast<RE::hkbGenerator*>(readied);
+    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(readied));
     logger::info("[Tree] H2H use=\"own\" (arms): state '{}' of H2H_SprintPoseBehavior H2H_LocomotionPose -> "
                  "1HM_Readied_MSG; unarmed moves with the whole body",
         state->name.c_str() ? state->name.c_str() : "?");

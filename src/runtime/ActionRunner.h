@@ -33,7 +33,6 @@ public:
     bool Request(int origin = -1);  // 입력 싱크가 부른다
     bool RequestPaired(
         RE::ActorHandle boundTarget = {});  // An explicit event target is never replaced by a nearby actor.
-    RE::ActorHandle CapturePairedTarget(RE::ActorHandle existing = {}) const;
     // The nearest target in `action`'s pair range and cone of `actor`, without a runner (a target
     // search must not create one per candidate action).
     static RE::ActorHandle PairedTargetFor(RE::Actor* actor, int action);

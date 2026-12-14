@@ -408,20 +408,6 @@ Predicate ReadPredicate(XML n) {
     return predicate;
 }
 }
-bool ReadCheck(XML check, Predicate& output, std::string& error) {
-    error.clear();
-    try {
-        if (std::string_view(check.name()) != "Check") Fail(check, "expected Check");
-        if (const char* key = MultiValueKey(check.attribute("kind").as_string());
-            key && std::string_view(check.attribute(key).value()).find(',') != std::string_view::npos)
-            Fail(check, "several values: read with ReadChecks");
-        output = ReadPredicate(check);
-        return true;
-    } catch (const std::exception& e) {
-        error = e.what();
-        return false;
-    }
-}
 const char* MultiValueKey(std::string_view kind) {
     if (kind == "equippedType") return "type";
     if (kind == "attackState") return "state";

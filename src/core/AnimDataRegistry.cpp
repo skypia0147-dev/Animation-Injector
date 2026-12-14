@@ -3,6 +3,8 @@
 #include "core/AnimDataRegistry.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/ActionSpec.h"
+#include "core/BlenderLayout.h"
+#include "runtime/TextUtil.h"
 #include <cstddef>
 #include <mutex>
 #include <set>
@@ -99,26 +101,6 @@ float HalfToFloat(std::uint16_t h) {
     std::memcpy(&f, &x, 4);
     return f;
 }
-// Every page of [p, p + n) is committed and readable. VirtualQuery never touches the memory, unlike
-// IsBadReadPtr, which reads it and can consume a guard page (a thread's stack growth trigger).
-bool Readable(const void* p, std::size_t n) {
-    if (!p) return false;
-    auto at = reinterpret_cast<std::uintptr_t>(p);
-    const auto end = at + n;
-    if (end < at) return false;
-    constexpr DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
-                               PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
-    while (at < end) {
-        MEMORY_BASIC_INFORMATION info{};
-        if (!::VirtualQuery(reinterpret_cast<const void*>(at), &info, sizeof(info)) || info.State != MEM_COMMIT ||
-            (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(info.Protect & readable))
-            return false;
-        const auto next = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
-        if (next <= at) return false;
-        at = next;
-    }
-    return true;
-}
 
 Singleton* FindSingleton() {
     if (g_singleton) return g_singleton;
@@ -144,15 +126,15 @@ bool ValidateLayout(AnimationData* ad) {
     int checked = 0, withMotion = 0;
     for (const auto& kv : ad->clips) {
         const ClipData* cd = kv.second;
-        if (!Readable(cd, sizeof(ClipData))) return false;
+        if (!Havok::Readable(cd, sizeof(ClipData))) return false;
         if (cd->boundIdx == kNoBound) continue;
         if (cd->boundIdx >= bd.size) return false;
         const auto* c =
             reinterpret_cast<const Container*>(static_cast<const std::uint8_t*>(bd.data) + cd->boundIdx * kStride);
-        if (!Readable(c, 0x20) || c->transCount > 256 || c->rotCount > 256) return false;
+        if (!Havok::Readable(c, 0x20) || c->transCount > 256 || c->rotCount > 256) return false;
         const std::uintptr_t tp = c->transPtr & ~std::uintptr_t(1);
         if (c->transCount > 1) {
-            if (!Readable(reinterpret_cast<const void*>(tp), c->transCount * 14)) return false;
+            if (!Havok::Readable(reinterpret_cast<const void*>(tp), c->transCount * 14)) return false;
             const auto* times = reinterpret_cast<const std::uint16_t*>(tp + c->transCount * 12);
             float prev = -1.0f;
             for (std::uint32_t k = 0; k < c->transCount; ++k) {
@@ -254,27 +236,22 @@ std::mutex g_copyMutex;
 std::vector<ClipCopy> g_copies;
 std::unordered_set<std::string> g_copyNames;  // queued copy names (ignoring case: lowered)
 std::set<std::pair<const AnimationData*, std::string>> g_copyDone;
-std::string LowerName(std::string_view s) {
-    std::string out(s);
-    for (auto& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 // One copy in one project. The ClipData is new (annotations are per copy); the motion block is shared.
 void ApplyCopy(AnimationData* ad, const char* project, const ClipCopy& c) {
-    const auto key = std::make_pair(static_cast<const AnimationData*>(ad), LowerName(c.copy));
+    const auto key = std::make_pair(static_cast<const AnimationData*>(ad), TextUtil::Lower(c.copy));
     if (!g_copyDone.insert(key).second) return;
     RE::BSFixedString copyKey{c.copy.c_str()};
     const auto existing = ad->clips.find(copyKey);
     if (existing != ad->clips.end() && !c.replace) return;
     const auto found = ad->clips.find(RE::BSFixedString{c.source.c_str()});
-    if (found == ad->clips.end() || !Readable(found->second, sizeof(ClipData))) {
+    if (found == ad->clips.end() || !Havok::Readable(found->second, sizeof(ClipData))) {
         logger::warn(
             "[AnimData] {}: '{}' has no animation data; its ladder copy '{}' gets none", project, c.source, c.copy);
         return;
     }
     const ClipData* src = found->second;
     const std::size_t n = src->numTriggers;
-    if (n && !Readable(src, offsetof(ClipData, triggers) + n * sizeof(ClipTriggerData))) return;
+    if (n && !Havok::Readable(src, offsetof(ClipData, triggers) + n * sizeof(ClipTriggerData))) return;
     std::vector<std::pair<RE::BSFixedString, float>> kept;
     if (c.annotations)
         for (std::size_t i = 0; i < n; ++i) kept.emplace_back(src->triggers[i].name, src->triggers[i].time);
@@ -319,7 +296,7 @@ void ApplyCopiesLocked(const char* a_reason) {
 void QueueCopies(std::vector<ClipCopy> a_copies) {
     std::lock_guard lock(g_copyMutex);
     for (auto& c : a_copies)
-        if (g_copyNames.insert(LowerName(c.copy)).second) g_copies.push_back(std::move(c));
+        if (g_copyNames.insert(TextUtil::Lower(c.copy)).second) g_copies.push_back(std::move(c));
     ApplyCopiesLocked("QueueCopies");
 }
 

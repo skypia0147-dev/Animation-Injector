@@ -32,20 +32,13 @@ struct FrameworkSettings {
         true;  // movement conditions and the Rotate-window turn follow TDM's settings (runtime/TdmMovement.h, TdmTurn.h); false: the keys, no turn
     // [Debug]
     bool debug = false;
-    bool spaceProbe = false;
     bool ragdollTrace = false;  // Carry physics trace for HKX_Edit calibration (core/RagdollTrace).
-    // core/HeadingWatch: a diagnostic for reports of a paired start turned by another mod. On by default while such
-    // reports are open; turn the default off (or remove the watch) once they are settled.
-    bool headingWatch = true;
-    int ladderToggleKey = 0;           // DirectInput key that switches <Locomotion> on/off (0 = none)
-    int nodeIdStressNodes = 0;         // test mode: empty state machines added to the third-person 0_master
-    int nodeIdStressMachineEvery = 8;  // test mode: one added node in this many is a state machine
 
     static FrameworkSettings& Get();
     void Load();
 };
 
-// 액션 선언 로더 — 지금은 폴더 INI (Data\SKSE\Plugins\AnimationInjector\<모드>\*.ini). M1 에서 XML 로 교체.
+// 액션 선언 로더: Data\SKSE\Plugins\AnimationInjector\<모드>\*.xml
 namespace Declarations {
 // `events`: also collects every file's event registry entries (runtime/EventRegistrySpec.h), in file
 // name order.
@@ -58,19 +51,12 @@ std::vector<ActionSpec> LoadAll(std::vector<EventRuleSpec>* events = nullptr, Lo
 std::vector<ActionSpec> LoadAllFrom(const std::filesystem::path& root, std::vector<EventRuleSpec>* events = nullptr,
     LocomotionSpec* locomotion = nullptr, std::vector<GraphVariables::Registered>* variables = nullptr);
 // Shared entry point for the plugin and offline declaration verification.
-bool LoadXmlFile(const std::filesystem::path& file, std::vector<ActionSpec>& output);
-bool LoadXmlFile(
-    const std::filesystem::path& file, std::vector<ActionSpec>& output, std::vector<EventRuleSpec>& events);
-bool LoadXmlFile(const std::filesystem::path& file, std::vector<ActionSpec>& output, std::vector<EventRuleSpec>& events,
-    LocomotionSpec& locomotion);
-bool LoadXmlFile(const std::filesystem::path& file, std::vector<ActionSpec>& output, std::vector<EventRuleSpec>& events,
-    LocomotionSpec& locomotion, std::vector<GraphVariables::Registered>& variables);
+bool LoadXmlFile(const std::filesystem::path& file, std::vector<ActionSpec>& output,
+    std::vector<EventRuleSpec>* events = nullptr, LocomotionSpec* locomotion = nullptr,
+    std::vector<GraphVariables::Registered>* variables = nullptr);
 // Key name resolver used by the plugin. Unknown names return UINT32_MAX; tests must use
 // this instead of a stand-in so validation sees the same values as the game.
 std::uint32_t ResolveKeyName(const char* name);
-// A path as UTF-8 text, for logs and declaration sources. path::string() converts to the ANSI code
-// page and throws for a character that page cannot hold (a Korean mod folder on an English Windows).
-std::string PathText(const std::filesystem::path& path);
 }
 
 }  // namespace AnimationInjector

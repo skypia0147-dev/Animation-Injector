@@ -6,6 +6,13 @@
 #include <limits>
 #include <source_location>
 using namespace AnimationInjector;
+// A <Check> of a single value.
+bool ReadOne(pugi::xml_node check, ConditionFlowXml::Predicate& out, std::string& error) {
+    std::vector<ConditionFlowXml::Predicate> read;
+    if (!ConditionFlowXml::ReadChecks(check, read, error) || read.size() != 1) return false;
+    out = std::move(read[0]);
+    return true;
+}
 void Check(bool v, std::source_location at = std::source_location::current()) {
     if (v) return;
     std::fprintf(stderr, "check failed at line %u\n", static_cast<unsigned>(at.line()));
@@ -16,7 +23,7 @@ bool Read(const std::string& attrs) {
     doc.load_string(("<Check " + attrs + "/>").c_str());
     ConditionFlowXml::Predicate p;
     std::string error;
-    return ConditionFlowXml::ReadCheck(doc.document_element(), p, error);
+    return ReadOne(doc.document_element(), p, error);
 }
 // The engine test a check reads (11-01: several kinds became options of one).
 ConditionFlowXml::Test TestOf(const std::string& attrs) {
@@ -24,7 +31,7 @@ ConditionFlowXml::Test TestOf(const std::string& attrs) {
     doc.load_string(("<Check " + attrs + "/>").c_str());
     ConditionFlowXml::Predicate p;
     std::string error;
-    Check(ConditionFlowXml::ReadCheck(doc.document_element(), p, error));
+    Check(ReadOne(doc.document_element(), p, error));
     return p.test;
 }
 int main() {
@@ -165,7 +172,7 @@ int main() {
         doc.load_string("<Check kind='previousAction' actions='A, ,B' within='1.5' ended='cancelled'/>");
         ConditionFlowXml::Predicate pr;
         std::string error;
-        Check(ConditionFlowXml::ReadCheck(doc.document_element(), pr, error));
+        Check(ReadOne(doc.document_element(), pr, error));
         Check(pr.test == ConditionFlowXml::Test::kPreviousAction && pr.actionNames.size() == 3 &&
               pr.actionNames[0] == "A" && pr.within == 1.5f && pr.ended == "cancelled");
     }
@@ -176,7 +183,7 @@ int main() {
         doc.load_string("<Check kind='recentEvent' events='attackStop, ,attackPowerStop' within='0.5' not='true'/>");
         ConditionFlowXml::Predicate pr;
         std::string error;
-        Check(ConditionFlowXml::ReadCheck(doc.document_element(), pr, error));
+        Check(ReadOne(doc.document_element(), pr, error));
         Check(pr.test == ConditionFlowXml::Test::kRecentEvent && pr.eventNames.size() == 2 &&
               pr.eventNames[0] == "attackStop" && pr.eventNames[1] == "attackPowerStop" && pr.within == 0.5f);
     }
@@ -199,7 +206,7 @@ int main() {
         doc.load_string("<Check kind='foot' option='right' not='true'/>");
         ConditionFlowXml::Predicate pr;
         std::string error;
-        Check(ConditionFlowXml::ReadCheck(doc.document_element(), pr, error));
+        Check(ReadOne(doc.document_element(), pr, error));
         Check(pr.test == ConditionFlowXml::Test::kFoot && pr.option == "right" && pr.eventNames.size() == 2 &&
               pr.eventNames[0] == "FootLeft" && pr.eventNames[1] == "FootRight");
     }
@@ -215,7 +222,7 @@ int main() {
         doc.load_string("<Check kind='graphVariable' variable='MCO_nextattack' type='int' compare='eq' value='2'/>");
         ConditionFlowXml::Predicate pr;
         std::string error;
-        Check(ConditionFlowXml::ReadCheck(doc.document_element(), pr, error));
+        Check(ReadOne(doc.document_element(), pr, error));
         Check(pr.test == ConditionFlowXml::Test::kGraphVariable && pr.variable == "MCO_nextattack" &&
               pr.variableType == "int" && pr.compare == "eq" && pr.value == 2.0f);
     }
@@ -232,7 +239,7 @@ int main() {
         doc.load_string("<Check kind='graphVariable' variable='MCO_IsPowerAttacking' type='bool' compare='exists'/>");
         ConditionFlowXml::Predicate pr;
         std::string error;
-        Check(ConditionFlowXml::ReadCheck(doc.document_element(), pr, error));
+        Check(ReadOne(doc.document_element(), pr, error));
         Check(pr.test == ConditionFlowXml::Test::kGraphVariable && pr.compare == "exists");
     }
     Check(Read("kind='graphVariable' variable='A' type='bool' compare='exists' not='true'"));
@@ -247,7 +254,7 @@ int main() {
         doc.load_string("<Check kind='distance' measure='reach' compare='range' value='-20' upper='80'/>");
         ConditionFlowXml::Predicate pr;
         std::string error;
-        Check(ConditionFlowXml::ReadCheck(doc.document_element(), pr, error));
+        Check(ReadOne(doc.document_element(), pr, error));
         Check(pr.test == ConditionFlowXml::Test::kDistance && pr.measure == "reach" && pr.value == -20.0f);
     }
     Check(Read("kind='distance' compare='le' value='200'"));

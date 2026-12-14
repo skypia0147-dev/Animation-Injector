@@ -1,7 +1,6 @@
 #include "PCH.h"
 #include "core/NativePairAlignment.h"
 #include "core/HookWatch.h"
-#include "core/HeadingWatch.h"
 #include "core/CameraYaw.h"
 #include "core/SynchronizedSceneView.h"
 #include "core/NativePairRoles.h"
@@ -66,7 +65,6 @@ struct Blend {
     // (headingReleased).
     float headingTug = 0;
     bool headingReleased = false;
-    std::uintptr_t watchScene = 0;  // core/HeadingWatch: who else turns the attacker during this start
     unsigned pivotTurns = 0;
     unsigned pivotHolds = 0;
     float pivotDrift = 0;
@@ -237,11 +235,6 @@ void Restore(Blend& blend) {
 // on for PairAlignmentMath::kHeadingTugSeconds in a row the start lets it be. The pair's own motion is not such a
 // turn: its HKX's rotation moves the attacker off the held heading too (NoteOwnTurn).
 void Close(Blend& blend, bool restore, bool holdCamera = false) {
-    if (blend.watchScene) {
-        if (const auto callers = HeadingWatch::Stop(blend.watchScene); !callers.empty())
-            logger::info("[HeadingWatch] scene={:X} the attacker was also turned by: {}", blend.watchScene, callers);
-        blend.watchScene = 0;
-    }
     if (blend.activation)
         for (auto& slot : activations) {
             auto expected = blend.activation;
@@ -356,7 +349,6 @@ bool ReadRole(const SynchronizedSceneView::ActorInfo& info, Role& role, float& d
 // Keep the third-person view still while the player's body turns during a pair start.
 void KeepCameraYaw(float turn) { CameraYaw::Keep(turn); }
 void Place(Role& role, Pose pose) {
-    HeadingWatch::OwnTurn own;
     auto actor = role.actor.get();
     if (!Same(role, actor.get()) || actor->GetCharController() != role.controller.get()) return;
     const float turn = PairAlignmentMath::Wrap(pose.yaw - actor->GetAngleZ());
@@ -378,7 +370,6 @@ void Place(Role& role, Pose pose) {
 // (TDM before its yaw lease is granted, or a mod without such an API) is undone, position untouched. A player's
 // camera stays where it is, as at the placement.
 bool HoldHeading(Role& role) {
-    HeadingWatch::OwnTurn own;
     auto actor = role.actor.get();
     if (!Same(role, actor.get()) || actor->GetCharController() != role.controller.get()) return false;
     const float off = PairAlignmentMath::Wrap(actor->GetAngleZ() - role.goal.yaw);
@@ -394,7 +385,6 @@ bool HoldHeading(Role& role) {
 // askew; a player victim "went halfway" the same way, 0.12.262). It follows the blend's weight and never undoes a
 // turn the engine has already made further. Returns whether it turned the actor.
 bool TurnPivot(Role& role, float weight) {
-    HeadingWatch::OwnTurn own;
     auto actor = role.actor.get();
     if (!Same(role, actor.get()) || actor->GetCharController() != role.controller.get()) return false;
     const auto yaw = PairAlignmentMath::PivotYaw(role.before.yaw, role.goal.yaw, actor->GetAngleZ(), weight);
@@ -542,11 +532,6 @@ bool Prepare(const std::shared_ptr<Blend>& pending, const std::array<Mark, 2>& m
         pending->clock.duration, PairAlignmentMath::Distance(pending->roles[0].before, pending->roles[0].goal),
         PairAlignmentMath::Distance(pending->roles[1].before, pending->roles[1].goal));
     // Keep the visual transition ready before the caller activates the scene.
-    if (pivoted && realign)
-        if (const auto attacker = pending->roles[1 - *pivot].actor.get()) {
-            pending->watchScene = sceneId;
-            HeadingWatch::Watch(sceneId, attacker->GetFormID());
-        }
     blends.push_back(pending);
     return true;
 }
@@ -908,7 +893,7 @@ void Update(float delta) {
                 logger::warn(
                     "[NativePairAlign] heading tug-of-war: the attacker was turned back for {:.2f} s in a row, its "
                     "heading is no longer held scene={:X} role={} actor={:08X} goalYaw={:.4f} yawError={:.4f} "
-                    "ownTurn={:.4f} clip={:.3f}/{:.3f} age={:.3f} (who turned it: [HeadingWatch] lines)",
+                    "ownTurn={:.4f} clip={:.3f}/{:.3f} age={:.3f}",
                     blend.headingTug, blend.activation->nativeScene, 1 - *pivot, actor->GetFormID(), role.goal.yaw,
                     before, own, blend.roles[0].observation.time, blend.roles[1].observation.time, blend.age);
             }

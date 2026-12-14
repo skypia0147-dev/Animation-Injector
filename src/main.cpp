@@ -31,7 +31,6 @@
 #include "core/UpperLayer.h"
 #include "runtime/PartRunner.h"
 #include "core/PairedStartHooks.h"
-#include "core/HeadingWatch.h"
 #include "core/AnimationPreloader.h"
 #include "core/PairedClipBinding.h"
 #include "core/LoadingProgress.h"
@@ -177,9 +176,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
     AnimationInjector::Carry::InstallSerialization();
     // From SKSE's branch pool, which every plugin shares (users read the request in skse64.log; 4096 until 1.0.9, the
     // largest of the 74 requests in a large mod list's log). What the hooks take, 14 bytes a call-site hook, 8 a 6-byte one, the code they
-    // generate: MotionHook up to about 400 (more when another mod such as AMR hooks one of its sites), HeadingWatch
-    // about 100, PairedStartHooks and PairRootRuntime about 70 each, GraphInjector, PairInputGate and NodeIdRenumber
-    // about 64. LogTrampolineUse reports the real figure once every hook is in.
+    // generate: MotionHook up to about 400 (more when another mod such as AMR hooks one of its sites),
+    // PairRootRuntime about 70, PairedStartHooks, GraphInjector, PairInputGate and NodeIdRenumber about 64. LogTrampolineUse reports the real figure once every hook is in.
     SKSE::AllocTrampoline(kTrampolineSize);
 
     using namespace AnimationInjector;
@@ -231,11 +229,6 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
             PairRootRuntime::Install();
             NativePairEnd::Install();
             PairedStartHooks::Install();
-            // Who else turns an attacker during a paired start ([Debug] bHeadingWatch).
-            if (FrameworkSettings::Get().headingWatch)
-                HeadingWatch::Install();
-            else
-                logger::info("[HeadingWatch] off (bHeadingWatch=false): the engine's setters are left untouched");
             AnimationFileLifetime::Install();
             AnimationPreloader::Install();
             AnimationPreloader::InstallCellEvents();

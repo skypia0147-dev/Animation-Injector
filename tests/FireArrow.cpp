@@ -150,8 +150,8 @@ int wmain(int argc, wchar_t** argv) {
         {
             std::vector<ActionSpec> direct;
             std::vector<EventRuleSpec> rules;
-            Check(
-                Declarations::LoadXmlFile(directPath.c_str(), direct, rules) && direct.size() == 2 && rules.size() == 2,
+            Check(Declarations::LoadXmlFile(directPath.c_str(), direct, &rules) && direct.size() == 2 &&
+                      rules.size() == 2,
                 "shots pass the declarations loader");
             const auto& timed = direct[0].pairFeatures.timed;
             Check(timed.size() == 1 && timed[0].function.op == EventOp::kFireArrow &&
@@ -168,7 +168,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         std::vector<ActionSpec> specs;
         std::vector<EventRuleSpec> events;
-        Check(Declarations::LoadXmlFile(argv[1], specs, events), "DDS port parses");
+        Check(Declarations::LoadXmlFile(argv[1], specs, &events), "DDS port parses");
         Check(specs.size() == 7, "DDS dispatcher and six direction actions");
         const auto shot =
             std::find_if(events.begin(), events.end(), [](const auto& e) { return e.name == "DodgeShotFire"; });

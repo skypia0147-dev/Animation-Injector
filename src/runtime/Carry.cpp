@@ -1648,7 +1648,7 @@ void Update(float delta) {
         state.bodyPending = false;
         const auto& lift = Actions::Spec(entries[state.entry].action);
         const bool restart = state.bodyRestarts > 0;
-        // The declaration file's path is UTF-8 (Settings PathText).
+        // The declaration file's path is UTF-8 (TextUtil::Path).
         const auto actionXml = std::filesystem::path(std::u8string(lift.source.begin(), lift.source.end()));
         if (state.bodyPose.empty()) CaptureBodyPose(state.target.get().get());
         const auto started = CarryBody::Begin(state.carrier, state.target, lift.paired.targetRig, actionXml,

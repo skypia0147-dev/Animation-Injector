@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <pugixml.hpp>
 #include "declarations/XmlV2.h"
+#include "runtime/TextUtil.h"
 
 namespace AnimationInjector {
 
@@ -56,27 +57,20 @@ void FrameworkSettings::Load() {
     pairEndPosition = std::clamp(ini.Int(L"Compatibility", L"iPairEndPosition", 2), 0, 2);
     followTdm = ini.Bool(L"Compatibility", L"bFollowTDM", true);
     debug = ini.Bool(L"Debug", L"bDebug", false);
-    spaceProbe = ini.Bool(L"Debug", L"bSpaceProbe", false);
     ragdollTrace = ini.Bool(L"Debug", L"bRagdollTrace", false);
-    headingWatch = ini.Bool(L"Debug", L"bHeadingWatch", true);
     nodeIdRenumber = ini.Bool(L"Compatibility", L"bNodeIdRenumber", true);
-    ladderToggleKey = std::clamp(ini.Int(L"Debug", L"iLadderToggleKey", 0), 0, 255);
-    nodeIdStressNodes = std::clamp(ini.Int(L"Debug", L"iNodeIdStressNodes", 0), 0, 200000);
-    nodeIdStressMachineEvery = std::clamp(ini.Int(L"Debug", L"iNodeIdStressMachineEvery", 8), 1, 64);
-    logger::info("[RagdollTrace] enabled={}", ragdollTrace);
     if (debug) {
         spdlog::set_level(spdlog::level::debug);
         spdlog::flush_on(spdlog::level::debug);
     }
     logger::info("[Settings] framework: inject={} stateIdBase={} priority={} convertAnnotations={} debug={} "
-                 "nativePairAlignment={} pairEndPosition={} blockCancel={}",
+                 "nativePairAlignment={} pairEndPosition={} blockCancel={} ragdollTrace={}",
         injectState, stateIdBase, wildcardPriority, convertAnnotations, debug, nativePairAlignment, pairEndPosition,
-        blockCancel);
+        blockCancel, ragdollTrace);
 }
 
 namespace Declarations {
 
-// 폴더 INI 하나 → ActionSpec 하나. 섹션은 DirectDodge 시절 그대로 ([Input] [Animation] [Motion] [Condition] [Cancel]).
 // Current XML is validated and normalized before constructing runtime declarations.
 namespace {
 std::uint32_t ParseKey(const char* a_text, std::uint32_t a_def) {
@@ -204,14 +198,11 @@ struct LoadedNames {
     std::unordered_map<std::string, std::string> sets;
     std::unordered_set<std::string> actions;
 };
-std::string Lower(std::string text) {
-    for (auto& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
+using TextUtil::Lower;
 bool FromXml(const std::filesystem::path& a_file, std::vector<ActionSpec>& a_out, std::vector<EventRuleSpec>* a_events,
     LoadedNames* a_names, LocomotionSpec* a_locomotion = nullptr, bool a_locomotionFile = true,
     std::vector<GraphVariables::Registered>* a_variables = nullptr) {
-    const auto file = PathText(a_file);
+    const auto file = TextUtil::Path(a_file);
     pugi::xml_document doc;
     const auto res = doc.load_file(a_file.c_str());
     if (!res) {
@@ -297,25 +288,9 @@ bool FromXml(const std::filesystem::path& a_file, std::vector<ActionSpec>& a_out
 
 std::uint32_t ResolveKeyName(const char* name) { return ParseKey(name, UINT32_MAX); }
 
-std::string PathText(const std::filesystem::path& path) {
-    const auto text = path.u8string();
-    return {text.begin(), text.end()};
-}
-
-bool LoadXmlFile(const std::filesystem::path& file, std::vector<ActionSpec>& output) {
-    return FromXml(file, output, nullptr, nullptr);
-}
-bool LoadXmlFile(
-    const std::filesystem::path& file, std::vector<ActionSpec>& output, std::vector<EventRuleSpec>& events) {
-    return FromXml(file, output, &events, nullptr);
-}
-bool LoadXmlFile(const std::filesystem::path& file, std::vector<ActionSpec>& output, std::vector<EventRuleSpec>& events,
-    LocomotionSpec& locomotion) {
-    return FromXml(file, output, &events, nullptr, &locomotion);
-}
-bool LoadXmlFile(const std::filesystem::path& file, std::vector<ActionSpec>& output, std::vector<EventRuleSpec>& events,
-    LocomotionSpec& locomotion, std::vector<GraphVariables::Registered>& variables) {
-    return FromXml(file, output, &events, nullptr, &locomotion, true, &variables);
+bool LoadXmlFile(const std::filesystem::path& file, std::vector<ActionSpec>& output, std::vector<EventRuleSpec>* events,
+    LocomotionSpec* locomotion, std::vector<GraphVariables::Registered>* variables) {
+    return FromXml(file, output, events, nullptr, locomotion, true, variables);
 }
 
 std::vector<ActionSpec> LoadAll(std::vector<EventRuleSpec>* events, LocomotionSpec* locomotion,
@@ -329,7 +304,7 @@ std::vector<ActionSpec> LoadAllFrom(const std::filesystem::path& root, std::vect
     std::vector<ActionSpec> out;
     std::error_code ec;
     if (!std::filesystem::is_directory(root, ec)) {
-        logger::warn("[Decl] no action folder: {}", PathText(root));
+        logger::warn("[Decl] no action folder: {}", TextUtil::Path(root));
         return out;
     }
     std::vector<std::filesystem::path> xmls;

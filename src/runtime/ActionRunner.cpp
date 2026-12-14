@@ -455,10 +455,6 @@ RE::ActorHandle ActionRunner::FrontTargetFor(RE::Actor* actor, float range, floa
     return best ? best->GetHandle() : RE::ActorHandle{};
 }
 
-RE::ActorHandle ActionRunner::CapturePairedTarget(RE::ActorHandle existing) const {
-    if (existing.native_handle() != 0) return existing;
-    return PairedTargetFor(Owner(), _idx);
-}
 RE::ActorHandle ActionRunner::PairedTargetFor(RE::Actor* actor, int action) {
     if (!actor || !actor->Is3DLoaded() || actor->IsDead() || action < 0 || action >= Actions::Count()) return {};
     const auto& paired = Actions::Spec(action).paired;

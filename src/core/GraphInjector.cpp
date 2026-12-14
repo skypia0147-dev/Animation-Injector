@@ -25,6 +25,7 @@
 #include "runtime/Signals.h"
 #include "runtime/ClipPresence.h"
 #include "runtime/GraphVariables.h"
+#include "core/NodeChildren.h"
 #include <functional>
 #include <map>
 #include <tuple>
@@ -816,38 +817,12 @@ void InjectFirstPersonPair(int actionIndex, RE::hkbBehaviorGraph* graph, RE::hkb
     loading.Ready();
 }
 
-struct HkChild {
-    RE::hkbNode* node;
-    void* info;
-};
-struct RawArr {
-    void* data;
-    std::int32_t size;
-    std::int32_t capFlags;
-};
+using HkChild = NodeChildren::Child;
 struct ReadNodeName {
     const char* operator()(RE::hkbNode* node) const { return NodeName(node); }
 };
-// The node's children as the engine lists them (hkbNode virtuals 8 = their number, 9 = the list, no flags):
-// generators, modifiers and transition effects. A node listing more than a_cap gives none.
-int ListChildren(RE::hkbNode* node, std::vector<HkChild>& buffer, int a_cap) {
-    using GetMaxFn = int (*)(RE::hkbNode*, int);
-    using GetChildrenFn = void (*)(RE::hkbNode*, int, RawArr*);
-    auto** vt = *reinterpret_cast<void***>(node);
-    const int max = reinterpret_cast<GetMaxFn>(vt[8])(node, 0);
-    if (max <= 0 || max > a_cap) return 0;
-    buffer.assign(static_cast<std::size_t>(max), HkChild{});
-    RawArr arr{buffer.data(), 0, static_cast<std::int32_t>(static_cast<std::uint32_t>(max) | kDontDealloc)};
-    struct ChildrenOut {
-        RawArr* arr;
-        std::int32_t n;
-        std::int32_t pad;
-    } out{&arr, 0, 0};
-    reinterpret_cast<GetChildrenFn>(vt[9])(node, 0, reinterpret_cast<RawArr*>(&out));
-    return std::clamp(arr.size, 0, max);
-}
 struct ReadNodeChildren {
-    int operator()(RE::hkbNode* node, std::vector<HkChild>& buffer) const { return ListChildren(node, buffer, 4096); }
+    int operator()(RE::hkbNode* node, std::vector<HkChild>& buffer) const { return NodeChildren::List(node, buffer); }
 };
 
 // ── Node id budget ───────────────────────────────────────────────────────────
@@ -868,7 +843,7 @@ std::size_t CountNodes(RE::hkbNode* root) {
         auto* node = stack.back();
         stack.pop_back();
         if (!node || !seen.insert(node).second) continue;
-        const int count = ListChildren(node, buffer, 1 << 20);
+        const int count = NodeChildren::List(node, buffer, 1 << 20);
         for (int i = count - 1; i >= 0; --i) stack.push_back(buffer[i].node);
     }
     return seen.size();
@@ -1342,16 +1317,12 @@ void RegisterEvents(RE::hkbBehaviorGraph* graph) {
 
 // ── Shared full-body entry (0.12.209, core/FullBodyEntry.h) ─────────────────────────────────────
 using Binding = RE::hkbVariableBindingSet::Binding;
-const char* BindingPath(const Binding& binding) {
-    // hkbVariableBindingSet::Binding starts with the member path (hkStringPtr).
-    return reinterpret_cast<const RE::hkStringPtr*>(&binding.bindingPath)->c_str();
-}
 // A variable binding of `memberPath` in `set`, or nullptr. Variable bindings only (not character
 // properties).
 const Binding* FindBinding(const RE::hkbVariableBindingSet* set, const char* memberPath) {
     if (!set || !SameVTable(set, RE::VTABLE_hkbVariableBindingSet) || !set->bindings._data) return nullptr;
     for (const auto& binding : set->bindings) {
-        const char* path = BindingPath(binding);
+        const char* path = NodeChildren::BindingPath(binding);
         if (path && std::strcmp(path, memberPath) == 0 && static_cast<std::int8_t>(binding.bindingMode) == 0)
             return &binding;
     }
@@ -1611,7 +1582,7 @@ VanillaClipMap FindVanillaClips(
                 continue;
             }
             if (SameVTable(node, RE::VTABLE_hkbBehaviorReferenceGenerator)) continue;
-            const int count = ListChildren(node, buffer, 4096);
+            const int count = NodeChildren::List(node, buffer);
             for (int i = count - 1; i >= 0; --i) stack.push_back(buffer[i].node);
         }
     }
@@ -2456,15 +2427,6 @@ void MeasureCharacterProject(
         auto* root = graph ? graph->rootGenerator.get() : nullptr;
         const char* name = root ? NodeName(root) : nullptr;
         if (!name || _stricmp(name, "Master_Behavior") != 0 || !Claim(graph)) continue;
-        // Test mode: as a load order with many behavior mods.
-        if (const auto stress = static_cast<std::size_t>(FrameworkSettings::Get().nodeIdStressNodes);
-            stress && !a_firstPerson) {
-            std::size_t seen = 0;
-            if (auto* machine = FindNodeByName(root, "RootBehaviorGraph", 0, seen);
-                machine && SameVTable(machine, RE::VTABLE_hkbStateMachine))
-                NodeIdStress::Inflate(graph, static_cast<RE::hkbStateMachine*>(machine), stress,
-                    static_cast<std::size_t>(FrameworkSettings::Get().nodeIdStressMachineEvery));
-        }
         ReportNodeIds(graph, root, a_firstPerson ? "first-person" : "third-person", CountNodes(root), 0,
             NodeIdRenumber::Active(), false);
     }
@@ -2584,11 +2546,6 @@ void TryInjectGraph(RE::hkbBehaviorGraph* a_graph, RE::hkbCharacter* a_character
     // The node id budget: the graph's own nodes now, then every node an action makes. An action that might not fit
     // is left out whole, and the graph keeps working (see "Node id budget" above).
     const char* viewLabel = g_currentFirstPerson ? "first-person" : "third-person";
-    // Test mode: the graph passes the id limit before any action is counted, as a load order with many behavior mods.
-    if (const auto stress = static_cast<std::size_t>(FrameworkSettings::Get().nodeIdStressNodes);
-        stress && rootTarget && !g_currentFirstPerson)
-        NodeIdStress::Inflate(
-            a_graph, sm, stress, static_cast<std::size_t>(FrameworkSettings::Get().nodeIdStressMachineEvery));
     const std::size_t nativeNodes = rootTarget ? CountNodes(root) : 0;
     const std::size_t createdBefore = CreatedNodes();
     const auto made = [&] { return CreatedNodes() - createdBefore; };
@@ -2959,7 +2916,7 @@ std::vector<RE::hkbNode*> AllNodes(RE::hkbNode* root) {
         stack.pop_back();
         if (!node || !seen.insert(node).second) continue;
         nodes.push_back(node);
-        const int count = ListChildren(node, buffer, 1 << 20);
+        const int count = NodeChildren::List(node, buffer, 1 << 20);
         for (int i = count - 1; i >= 0; --i) stack.push_back(buffer[i].node);
     }
     return nodes;

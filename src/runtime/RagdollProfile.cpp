@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/RagdollProfile.h"
+#include "runtime/TextUtil.h"
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -10,11 +11,6 @@
 namespace AnimationInjector::RagdollProfile {
 namespace {
 constexpr float kRadians = std::numbers::pi_v<float> / 180.0f;
-// Paths as UTF-8 for logs: string() converts through the code page and throws on unmapped names.
-std::string Text(const std::filesystem::path& file) {
-    const auto text = file.u8string();
-    return {text.begin(), text.end()};
-}
 bool Same(std::string_view a, std::string_view b) {
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) {
         return std::tolower(x) == std::tolower(y);
@@ -91,7 +87,7 @@ std::optional<Profile> Parse(const std::filesystem::path& file, std::string_view
         return std::nullopt;
     }
     Profile profile;
-    profile.source = Text(file);
+    profile.source = TextUtil::Path(file);
     bool motion = false;
     for (const auto node : root.children()) {
         if (node.type() != pugi::node_element) continue;
@@ -202,7 +198,7 @@ Profile Load(PairedRig::Kind rig, const std::filesystem::path& actionXml, std::s
                 log(*profile);
                 return std::move(*profile);
             }
-            logger::warn("[RagdollProfile] {} rejected: {}; built-in values", Text(file), error);
+            logger::warn("[RagdollProfile] {} rejected: {}; built-in values", TextUtil::Path(file), error);
         }
     }
     auto profile = BuiltIn(rig);

@@ -39,7 +39,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(argc == 2, "port path required");
         std::vector<ActionSpec> specs;
         std::vector<EventRuleSpec> events;
-        Check(Declarations::LoadXmlFile(argv[1], specs, events), "actual port parses");
+        Check(Declarations::LoadXmlFile(argv[1], specs, &events), "actual port parses");
         Check(specs.size() == 7 && events.size() == 4, "dispatcher, six direction actions, four registered events");
         const auto& normal = specs[0];
         Check(normal.suppress.events.size() == 2 && normal.suppress.when == SuppressSpec::When::kStartable,

@@ -1,6 +1,7 @@
 #include "Settings.h"
 #include "declarations/XmlV2.h"
 #include "runtime/RagdollProfile.h"
+#include "runtime/TextUtil.h"
 #include <algorithm>
 #include <functional>
 #include <iterator>
@@ -194,7 +195,7 @@ const char* variableType(GraphVariables::Type t) {
 bool load(
     const wchar_t* path, std::vector<ActionSpec>& out, std::vector<EventRuleSpec>& events, LocomotionSpec& locomotion) {
     g_variables.clear();
-    return Declarations::LoadXmlFile(path, out, events, locomotion, g_variables);
+    return Declarations::LoadXmlFile(path, out, &events, &locomotion, &g_variables);
 }
 bool load(const wchar_t* path, std::vector<ActionSpec>& out, std::vector<EventRuleSpec>& events) {
     LocomotionSpec locomotion;
@@ -312,7 +313,7 @@ int dump(const wchar_t* list) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
         const auto path = std::filesystem::path(std::u8string(line.begin(), line.end()));
-        const std::string shown = Declarations::PathText(path);
+        const std::string shown = TextUtil::Path(path);
         std::vector<std::string> messages;
         auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>([&](const spdlog::details::log_msg& m) {
             std::string text(m.payload.data(), m.payload.size());
@@ -326,7 +327,7 @@ int dump(const wchar_t* list) {
         spdlog::set_default_logger(log);
         std::vector<ActionSpec> out;
         std::vector<EventRuleSpec> events;
-        const bool ok = Declarations::LoadXmlFile(path, out, events);
+        const bool ok = Declarations::LoadXmlFile(path, out, &events);
         spdlog::set_default_logger(previous);
         std::cout << "== " << line << "\nvalid=" << ok << " actions=" << out.size() << '\n';
         for (const auto& m : messages) std::cout << "log " << m << '\n';
@@ -367,8 +368,8 @@ void jsonList(std::ostream& o, const std::vector<std::string>& v) {
 }
 int validateJson(const wchar_t* path) {
     std::vector<std::string> errors, warnings;
-    // Messages name the file exactly as the plugin formats it (UTF-8, Declarations::PathText).
-    const std::string shown = Declarations::PathText(path);
+    // Messages name the file exactly as the plugin formats it (UTF-8, TextUtil::Path).
+    const std::string shown = TextUtil::Path(path);
     auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>([&](const spdlog::details::log_msg& m) {
         std::string text(m.payload.data(), m.payload.size());
         for (std::size_t at = 0; !shown.empty() && (at = text.find(shown, at)) != std::string::npos; at += 3)

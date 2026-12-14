@@ -79,16 +79,7 @@ struct Found {
 // Melee_Locomotion_Behavior, before its direction blends are bound. Empty `directionBlenders`: a check failed, or `room`
 // (the node id budget, asked with the number of nodes the tree needs) refused, and nothing was changed. `copies` gets
 // one entry per clip of the copy (source = the clip it copies); queue them before any copy made from them.
-Built Build(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacter* character, const Found& found,
-    std::vector<AnimData::ClipCopy>& copies, const std::function<bool(std::size_t)>& room);
-
-// A switch at a place where an own tree replaced vanilla's node: a two-way hkbManualSelectorGenerator (a copy of a
-// vanilla one, LocomotionDrive::SwitchSample) that plays `mod` while <Locomotion> is on and `vanilla` while it is off
-// (LocomotionDrive::kOffVariable), so LocomotionGraph::Toggle compares the mod with the game without it (11-20, user
-// request: until then the toggle left the own trees' files and whole-body movement on). The change is not blended.
-// Returns `mod` itself (the place then keeps the mod's node with <Locomotion> off too, as before; one warning) when
-// there is no sample, the binding cannot be made, or `room` refuses the one node.
-RE::hkbNode* Switch(RE::hkbBehaviorGraph* graph, RE::hkbNode* mod, RE::hkbNode* vanilla, const char* name,
+Built Build(TreeWeapon weapon, RE::hkbCharacter* character, const Found& found, std::vector<AnimData::ClipCopy>& copies,
     const std::function<bool(std::size_t)>& room);
 
 // BlockBehavior, before its direction blends are bound. Moving while blocking picks its locomotion by iRightHandType in
@@ -97,7 +88,7 @@ RE::hkbNode* Switch(RE::hkbBehaviorGraph* graph, RE::hkbNode* mod, RE::hkbNode* 
 // entry points at it; its direction blenders take the Block2HW / BlockH2H rows. Block locomotion is the lower body
 // only (Block_3rdP_BoneSwitch puts the block pose over it), so the files show on the legs (11-15, user report: 2HW
 // blocking moved with the 2HM legs). Same self-check and failure rule as Build.
-Built BuildBlock(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacter* character, RE::hkbNode* selector,
+Built BuildBlock(TreeWeapon weapon, RE::hkbCharacter* character, RE::hkbNode* selector,
     std::vector<AnimData::ClipCopy>& copies, const std::function<bool(std::size_t)>& room);
 
 // Unarmed with its own tree moves with the whole body (11-15, user decision: as 2HW's own tree does, no option).
@@ -105,7 +96,7 @@ Built BuildBlock(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacte
 // H2H_Readied_BlendPose_Behavior (standing H2H_Idle; moving H2H_SprintPoseBehavior, whose state
 // H2H_LocomotionPoseState plays the one direction-less clip H2H_LocomotionPose), everything else from 1HM_Readied_MSG
 // (the locomotion). So the arms of an H2H_*.hkx file never showed. This points H2H_LocomotionPoseState at
-// 1HM_Readied_MSG itself (`readied`, through a Switch): while moving both children give the locomotion pose, so the arms are the
+// 1HM_Readied_MSG itself (`readied`): while moving both children give the locomotion pose, so the arms are the
 // file's. Standing, sprinting and first person keep their generators. `armPose` is H2H_SprintPoseBehavior. False (and
 // a warning, nothing changed) when the nodes are not as expected.
 //
@@ -113,7 +104,6 @@ Built BuildBlock(TreeWeapon weapon, RE::hkbBehaviorGraph* graph, RE::hkbCharacte
 // bAnimationDriven on the engine computed no root motion for an unarmed player (12-02: 0 calls in 4 turns, 1HM 172
 // in each), so the child gets the weight 1 of the other one (12-03: root motion in every unarmed turn, the actor
 // moves 45 in one as 1HM does 43.5).
-bool FullBodyArms(RE::hkbBehaviorGraph* graph, RE::hkbNode* armPose, RE::hkbNode* readied, RE::hkbNode* blend,
-    const std::function<bool(std::size_t)>& room);
+bool FullBodyArms(RE::hkbNode* armPose, RE::hkbNode* readied, RE::hkbNode* blend);
 
 }  // namespace AnimationInjector::OwnLocomotion

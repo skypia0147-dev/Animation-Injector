@@ -8,8 +8,7 @@
 //
 // Runs inside GraphInjector's CreateSymbolIdMap pass, after the actions, on the third-person character project's
 // graphs, before the engine links them and clones them per actor.
-//   <Tree>  each weapon kind's own tree (core/OwnLocomotion.h) or its shared 2HM tree (AxesAs2HM), with a switch to
-//           vanilla's node at each place (LocomotionDrive::kOffVariable).
+//   <Tree>  each weapon kind's own tree (core/OwnLocomotion.h) or its shared 2HM tree (AxesAs2HM).
 //   every set the declaration covers (LocomotionSpec::Applies): the BSCyclicBlendTransitionGenerator above its
 //           direction blenders (`<set>_<Direction>Blend`, the Block sets in BlockBehavior only) reads the held direction
 //           (LocomotionDrive::RebindDirection), so a stop keeps the direction it had and an opposite turn cross-blends.
@@ -34,10 +33,5 @@ struct Summary {
 // without a <Locomotion>.
 Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehaviorGraph*>& graphs,
     RE::hkbCharacter* character, const RoomFn& room);
-
-// In-game comparison with vanilla ([Debug] iLadderToggleKey). Main thread. Off: the own trees' switches pick vanilla's
-// nodes and the direction blends follow Direction as vanilla's (LocomotionDrive::SetEnabled). Starts on; not saved.
-void Toggle();
-bool Enabled();
 
 }  // namespace AnimationInjector::LocomotionGraph

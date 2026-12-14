@@ -7,7 +7,6 @@
 #include "RE/H/hkpWorldRayCastOutput.h"
 #include "RE/H/hkpClosestRayHitCollector.h"
 #include "RE/B/bhkPickData.h"
-#include "Settings.h"
 #include <array>
 #include <limits>
 #include <optional>
@@ -50,12 +49,12 @@ class Collector final : public RE::hkpCdPointCollector {
 public:
     std::array<Hit, 16> hits{};
     std::array<const RE::hkpCollidable*, 2> participants{};
-    unsigned count = 0, participantCount = 0, upwardStatic = 0, otherStatic = 0, other = 0;
+    unsigned count = 0;
     float footZ = 0, inverseScale = 1;
     SpaceContactPolicy::Summary policy;
     Collector() { Reset(); }
     void Reset() override {
-        count = participantCount = upwardStatic = otherStatic = other = 0;
+        count = 0;
         policy = {};
         earlyOutDistance = std::numeric_limits<float>::max();
     }
@@ -73,16 +72,6 @@ public:
             hit.participant = root == participants[0] || root == participants[1];
             if (auto* ref = RE::TESHavokUtilities::FindCollidableRef(*root)) hit.owner = ref->GetFormID();
         }
-        if (hit.participant)
-            ++participantCount;
-        else if (hit.layer == static_cast<int>(RE::COL_LAYER::kStatic)) {
-            // Diagnostic buckets only: upward contacts are not automatically walkable ground.
-            if (std::isfinite(hit.z) && hit.z >= 0.7f)
-                ++upwardStatic;
-            else
-                ++otherStatic;
-        } else
-            ++other;
         using Surface = SpaceContactPolicy::Surface;
         auto kind = hit.participant ? Surface::kParticipant : Surface::kUnknown;
         if (!hit.participant) switch (static_cast<RE::COL_LAYER>(hit.layer)) {
@@ -132,8 +121,9 @@ SpaceQueryMath::Point Point(const RE::hkVector4& v) {
     const auto& p = v.quad.m128_f32;
     return {p[0], p[1], p[2]};
 }
+// Sweeps the actor's own collision shape `distance` along `yaw`, from the foot position `from` (none: the controller's).
 ConditionFlow::Value Read(std::uint64_t id, int role, RE::Actor* actor, RE::Actor* partner,
-    RE::bhkCharacterController* moving, const RE::hkVector4& destination, float distance, float yaw, bool diagnostic) {
+    std::optional<SpaceQueryMath::Point> from, float distance, float yaw) {
     constexpr auto unavailable = ConditionFlow::Value::kUnavailable;
     auto* cc = actor->GetCharController();
     auto* world = cc ? cc->GetHavokWorld() : nullptr;
@@ -152,11 +142,9 @@ ConditionFlow::Value Read(std::uint64_t id, int role, RE::Actor* actor, RE::Acto
     RE::hkVector4 feet, center;
     cc->GetPositionImpl(feet, true);
     cc->GetPositionImpl(center, false);
-    auto desired = Point(destination);
-    if (cc != moving) {
-        desired = Point(feet);
+    auto desired = from.value_or(Point(feet));
+    if (!from)
         for (auto& value : desired) value /= scale;
-    }
     Collector start, sweep;
     RE::hkVector4 origin;
     bool unchanged = false;
@@ -170,9 +158,8 @@ ConditionFlow::Value Read(std::uint64_t id, int role, RE::Actor* actor, RE::Acto
         const auto before = motion->transform;
         auto predicted = SpaceQueryMath::Origin(Point(center), Point(feet), desired, scale);
         if (!predicted) return unavailable;
-        logger::debug(
-            "[SpaceProbe] #{} role={} phase=prepare-query moving={} nativeFoot=({:.2f},{:.2f},{:.2f}) yaw={:.5f}", id,
-            role, cc == moving, desired[0], desired[1], desired[2], yaw);
+        logger::debug("[SpaceProbe] #{} role={} phase=prepare-query nativeFoot=({:.2f},{:.2f},{:.2f}) yaw={:.5f}", id,
+            role, desired[0], desired[1], desired[2], yaw);
         auto transform = before;
         origin = {(*predicted)[0], (*predicted)[1], (*predicted)[2], 0};
         transform.translation = origin;
@@ -206,24 +193,20 @@ ConditionFlow::Value Read(std::uint64_t id, int role, RE::Actor* actor, RE::Acto
         0, 0, start.policy.blocked + sweep.policy.blocked, start.policy.unknown + sweep.policy.unknown};
     const auto verdict = combined.Result(unchanged);
     logger::debug(
-        "[SpaceProbe] #{} role={} staticVolume={} support={} blocked={} unknown={} step=20 slope=45 diagnosticOnly={} distance={}",
-        id, role,
+        "[SpaceProbe] #{} role={} staticVolume={} support={} blocked={} unknown={} step=20 slope=45 distance={}", id,
+        role,
         verdict == ConditionFlow::Value::kTrue    ? "clear"
         : verdict == ConditionFlow::Value::kFalse ? "blocked"
                                                   : "unavailable",
-        start.policy.support + sweep.policy.support, combined.blocked, combined.unknown, diagnostic, distance);
-    logger::debug(
-        "[SpaceProbe] #{} role={} phase=before-native-move actor={:08X} origin=({:.2f},{:.2f},{:.2f}) liveTransformUnchanged={} diagnosticOnly={}",
-        id, role, actor->GetFormID(), pos[0] / scale, pos[1] / scale, pos[2] / scale, unchanged, diagnostic);
+        start.policy.support + sweep.policy.support, combined.blocked, combined.unknown, distance);
+    logger::debug("[SpaceProbe] #{} role={} actor={:08X} origin=({:.2f},{:.2f},{:.2f}) liveTransformUnchanged={}", id,
+        role, actor->GetFormID(), pos[0] / scale, pos[1] / scale, pos[2] / scale, unchanged);
     // Every contact when the verdict is not clear-cut: what made it unavailable (11-23: every grapple space check of
     // a sprint read unavailable and took the other branch).
-    if (diagnostic || combined.unknown)
+    if (combined.unknown)
         for (const auto* collector : {&start, &sweep}) {
             const auto* kind = collector == &start ? "start" : "sweep";
-            logger::debug(
-                "[SpaceProbe] #{} role={} {} contacts={} participants={} staticUpward={} staticOther={} other={}", id,
-                role, kind, collector->count, collector->participantCount, collector->upwardStatic,
-                collector->otherStatic, collector->other);
+            logger::debug("[SpaceProbe] #{} role={} {} contacts={}", id, role, kind, collector->count);
             for (unsigned i = 0; i < std::min<unsigned>(collector->count, 16); ++i) {
                 const auto& hit = collector->hits[i];
                 logger::debug(
@@ -242,8 +225,8 @@ ConditionFlow::Value Path(std::uint64_t id, RE::Actor* actor, RE::Actor* partner
     const float length = std::hypot(dx, dy);
     if (!std::isfinite(length)) return ConditionFlow::Value::kUnavailable;
     // Read sweeps from a foot position along a Skyrim heading (forward = sin, cos).
-    return Read(id, 1, actor, partner, actor->GetCharController(), RE::hkVector4{from.x, from.y, from.z, 0},
-        std::max(length, 1.0f), length > 0 ? std::atan2(dx, dy) : actor->GetAngleZ(), false);
+    return Read(id, 1, actor, partner, SpaceQueryMath::Point{from.x, from.y, from.z}, std::max(length, 1.0f),
+        length > 0 ? std::atan2(dx, dy) : actor->GetAngleZ());
 }
 namespace {
 // Where a check measures (0.12.299): the actor's position now, along its heading now turned by `direction`. Not where an
@@ -266,9 +249,7 @@ std::optional<Spot> Here(RE::ActorHandle initiator, RE::ActorHandle target, floa
 ConditionFlow::Value Evaluate(RE::ActorHandle initiator, RE::ActorHandle target, float distance, float direction) {
     const auto spot = Here(initiator, target, direction);
     if (!spot) return ConditionFlow::Value::kUnavailable;
-    // No moving controller: Read sweeps from the actor's own feet.
-    return Read(0, 0, spot->self.get(), spot->other.get(), nullptr,
-        RE::hkVector4{spot->at.x, spot->at.y, spot->at.z, 0}, distance, spot->yaw, false);
+    return Read(0, 0, spot->self.get(), spot->other.get(), std::nullopt, distance, spot->yaw);
 }
 ConditionFlow::Value EvaluateGround(
     RE::ActorHandle initiator, RE::ActorHandle target, float distance, float direction, GroundPolicy::Limits limits) {
@@ -356,16 +337,5 @@ ConditionFlow::Value EvaluateGround(
                               : "unavailable",
         reason, layer, height, normalZ, limits.rise, limits.drop, limits.slope, limits.radius);
     return result;
-}
-void BeforePlacement(std::uint64_t id, RE::ActorHandle initiator, RE::ActorHandle target,
-    RE::bhkCharacterController* moving, const RE::hkVector4& destination) {
-    if (!FrameworkSettings::Get().spaceProbe || !moving) return;
-    auto self = initiator.get(), other = target.get();
-    if (!self || !other || self.get() == other.get()) return;
-    for (auto* actor : {self.get(), other.get()})
-        if (!actor->Is3DLoaded() || actor->IsDead() || actor->IsInRagdollState()) return;
-    if (self->GetCharController() != moving && other->GetCharController() != moving) return;
-    Read(id, 0, self.get(), other.get(), moving, destination, 200, self->GetAngleZ(), true);
-    Read(id, 1, other.get(), self.get(), moving, destination, 200, other->GetAngleZ(), true);
 }
 }

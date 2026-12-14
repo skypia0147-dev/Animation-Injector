@@ -1,5 +1,6 @@
 #include "runtime/LowerMotion.h"
 #include "runtime/PairMotionMath.h"
+#include "runtime/TextUtil.h"
 
 #include <atomic>
 #include <mutex>
@@ -25,11 +26,7 @@ std::unordered_map<RE::FormID, MoveHold> g_holds;  // the actors whose locomotio
 std::atomic_int g_holdCount{0};
 void CountHolds() { g_holdCount.store(static_cast<int>(g_holds.size()), std::memory_order_release); }
 
-std::string Lower(std::string_view s) {
-    std::string out(s);
-    for (auto& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
+using TextUtil::Lower;
 
 // The actor's lower action and its clip (under g_lock); false when there is none or it weighs nothing.
 bool Find(RE::FormID actor, Playing& playing, const Clip*& clip) {

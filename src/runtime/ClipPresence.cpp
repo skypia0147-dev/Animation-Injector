@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/ClipPresence.h"
 #include "runtime/ActionRegistry.h"
+#include "runtime/TextUtil.h"
 #include <chrono>
 #include <cwctype>
 #include <filesystem>
@@ -13,10 +14,7 @@ std::once_flag g_once;
 std::vector<bool> g_absent;
 std::vector<bool> g_ownFile;                    // an optional action's clip at its own path (loose or in an archive)
 std::unordered_set<std::string> g_absentFiles;  // lowercase
-std::string Lower(std::string text) {
-    for (auto& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
+using TextUtil::Lower;
 
 // A path's last part, lowercase, wide (an OAR folder name may hold any character: never through path::string()).
 std::wstring Key(std::wstring_view name) {

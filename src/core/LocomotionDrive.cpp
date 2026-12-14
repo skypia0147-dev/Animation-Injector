@@ -6,6 +6,7 @@
 #include "runtime/InputSink.h"
 #include "runtime/LowerMotion.h"
 #include "runtime/TdmMovement.h"
+#include "core/NodeChildren.h"
 
 #include <algorithm>
 #include <atomic>
@@ -18,7 +19,6 @@
 
 namespace AnimationInjector::LocomotionDrive {
 namespace {
-std::atomic_bool g_enabled{true};
 
 // Opposite turns (11-21, user report: running left then right, or forward then back, pops; vanilla too). The engine
 // turns Direction half a circle in one frame (measured ~300 ms after the key change, at the slowest point, Speed
@@ -211,10 +211,6 @@ float TurnStep(RE::Actor* actor, const void* graph, bool active, float held, flo
 
 using Binding = RE::hkbVariableBindingSet::Binding;
 // hkbVariableBindingSet::Binding starts with the member path (an hkStringPtr), as GraphInjector reads it.
-const char* BindingPath(const Binding& binding) {
-    return reinterpret_cast<const RE::hkStringPtr*>(&binding.bindingPath)->c_str();
-}
-
 int VariableIndex(RE::hkbBehaviorGraph* graph, const char* name) {
     auto* data = graph ? graph->data.get() : nullptr;
     auto* strings = data ? data->stringData.get() : nullptr;
@@ -250,7 +246,7 @@ bool RebindParameter(RE::hkbBehaviorGraph* graph, RE::hkbNode* blender, const ch
     int at = -1;
     for (int i = 0; i < old->bindings._size; ++i) {
         const auto& b = old->bindings._data[i];
-        const char* path = BindingPath(b);
+        const char* path = NodeChildren::BindingPath(b);
         if (path && std::strcmp(path, member) == 0 && static_cast<std::int8_t>(b.bindingMode) == 0 &&
             b.variableIndex == source)
             at = i;
@@ -276,9 +272,6 @@ bool RebindParameter(RE::hkbBehaviorGraph* graph, RE::hkbNode* blender, const ch
     return true;
 }
 
-std::atomic<RE::hkbNode*> g_switchSample{nullptr};  // a vanilla selector bound to an int variable
-std::atomic_int g_switchBinding{-1};                // that binding's place in its set
-
 // The player's stop (12-04 user report after a lower action: letting go of the back key in the forward-to-back turn,
 // the upper body ran on, arms swinging, while the legs stopped; 12-07 any stop; 1.1.5 played the locomotion clips at
 // Speed / their file's speed, so they slowed with the stop and stood still at Speed 0). The speed ladders' clips (by
@@ -295,7 +288,7 @@ std::atomic<std::shared_ptr<const NameSet>> g_ladderClips;  // published copy, r
 std::atomic<float> g_playerLadderStep{1.0f};
 float g_playerStopFrom = 1.0f;  // the player's Speed as its stop began (main thread: the player's update)
 
-// A graph was bound (RebindDirection / BindSwitch): until then no actor has a graph to step.
+// A graph was bound (RebindDirection, RebindLadderSpeed): until then no actor has a graph to step.
 std::atomic_bool g_any{false};
 
 // The values step once a frame for each actor, before the engine updates it.
@@ -312,7 +305,7 @@ struct UpdateAnimation {
         if (actor && seconds > 0.0f) Step(actor, seconds);
         func(actor, delta);
     }
-    // Each of the actor's graphs that has the held direction or a switch, the inactive ones too. The actor's own
+    // Each of the actor's graphs that has the held direction or the ladders' axis, the inactive ones too. The actor's own
     // Get/Set reach its active graph only: in first person the player's is the first-person graph, which has none of
     // them, and the third-person graph kept its last values for as long as the view lasted (11-20, measured). The
     // third-person body still shows there (the shadow, first-person body mods).
@@ -323,7 +316,6 @@ struct UpdateAnimation {
         static const RE::BSFixedString direction{"Direction"};
         static const RE::BSFixedString sampled{"SpeedSampled"};
         static const RE::BSFixedString heldDirection{kDirectionVariable};
-        static const RE::BSFixedString offName{kOffVariable};
         static const RE::BSFixedString anchorName{kTurnAnchorVariable};
         static const RE::BSFixedString holdName{kTurnHoldVariable};
         static const RE::BSFixedString ladderName{kLadderSpeedVariable};
@@ -331,7 +323,6 @@ struct UpdateAnimation {
         if (!g_any.load(std::memory_order_relaxed)) return;
         RE::BSAnimationGraphManagerPtr manager;
         if (!actor->GetAnimationGraphManager(manager) || !manager) return;
-        const bool enabled = g_enabled.load(std::memory_order_relaxed);
         // The ladders' axis (LadderHold): whether a lower action holds the locomotion, whether the actor runs and
         // moves and whether it stops (the player only, standing with no movement key: a side turn held on its keys
         // also stands for a moment as it ends, 12-04 user report "the side turns went wrong"), read once at the first
@@ -347,17 +338,13 @@ struct UpdateAnimation {
         for (auto& graph : manager->graphs) {
             const bool active = index++ == activeIndex;
             if (!graph) continue;
-            // The own trees' switches: vanilla's nodes while <Locomotion> is off.
-            int off = 0;
-            if (graph->GetGraphVariableInt(offName, off) && off != (enabled ? 0 : 1))
-                graph->SetGraphVariableInt(offName, enabled ? 0 : 1);
             float axisNow = 0.0f, sampledNow = 0.0f;
             if (graph->GetGraphVariableFloat(ladderName, axisNow) &&
                 graph->GetGraphVariableFloat(sampled, sampledNow)) {
                 if (!ladderRead) {
                     ladderRead = true;
                     float ignored = 0.0f;
-                    kept = enabled && LowerMotion::HeldSpeed(actor->GetFormID(), ignored);
+                    kept = LowerMotion::HeldSpeed(actor->GetFormID(), ignored);
                     const auto* state = actor->AsActorState();
                     const bool speedRead = actor->GetGraphVariableFloat(speedName, actorSpeed);
                     runningMoving =
@@ -366,7 +353,7 @@ struct UpdateAnimation {
                         speedRead && actorSpeed <= 0.0f && actor->IsPlayerRef() && !InputSink::Get()->AnyMoveInput();
                     // The player's movement let go (any stop, 12-07): the engine's own input, so autorun is not a
                     // stop; nothing for NPCs, whose ladder clips the clip hook does not slow.
-                    if (enabled && actor->IsPlayerRef()) {
+                    if (actor->IsPlayerRef()) {
                         const auto* controls = RE::PlayerControls::GetSingleton();
                         letGo = controls && !controls->data.autoMove &&
                                 std::fabs(controls->data.moveInputVec.x) < 0.1f &&
@@ -393,7 +380,7 @@ struct UpdateAnimation {
                 if (actor->IsPlayerRef() && !stepWritten) {
                     stepWritten = true;
                     float step = 1.0f;
-                    if (enabled && !kept && timer != 0.0f && !InputSink::Get()->AnyMoveInput()) {
+                    if (!kept && timer != 0.0f && !InputSink::Get()->AnyMoveInput()) {
                         if (timer <= LadderHold::kStopping) {
                             if (timerBefore > LadderHold::kStopping) g_playerStopFrom = std::max(actorSpeed, 1.0f);
                             step = std::clamp(actorSpeed / g_playerStopFrom, 0.0f, 1.0f);
@@ -422,17 +409,15 @@ struct UpdateAnimation {
             // Held while the speed is 0. As a diagonal stop ends the engine turns Direction to the straight side in
             // one frame (front-left 0.875 -> left 0.75, 11-15), switching the direction blend from one ladder to
             // another while the stop's cross-fade still shows it. Moving, it follows Direction (TurnStep).
-            float nextDirection = enabled && graphSpeed <= 0.0f ? held : graphDirection;
-            if (enabled) {
-                float anchor = 0.0f, hold = 0.0f;
-                const bool tracked =
-                    graph->GetGraphVariableFloat(anchorName, anchor) && graph->GetGraphVariableFloat(holdName, hold);
-                const float anchorBefore = anchor, holdBefore = hold;
-                nextDirection = TurnStep(actor, graph.get(), active, held, nextDirection, graphSpeed, delta,
-                    tracked ? &anchor : nullptr, tracked ? &hold : nullptr);
-                if (tracked && anchor != anchorBefore) graph->SetGraphVariableFloat(anchorName, anchor);
-                if (tracked && hold != holdBefore) graph->SetGraphVariableFloat(holdName, hold);
-            }
+            float nextDirection = graphSpeed <= 0.0f ? held : graphDirection;
+            float anchor = 0.0f, hold = 0.0f;
+            const bool tracked =
+                graph->GetGraphVariableFloat(anchorName, anchor) && graph->GetGraphVariableFloat(holdName, hold);
+            const float anchorBefore = anchor, holdBefore = hold;
+            nextDirection = TurnStep(actor, graph.get(), active, held, nextDirection, graphSpeed, delta,
+                tracked ? &anchor : nullptr, tracked ? &hold : nullptr);
+            if (tracked && anchor != anchorBefore) graph->SetGraphVariableFloat(anchorName, anchor);
+            if (tracked && hold != holdBefore) graph->SetGraphVariableFloat(holdName, hold);
             if (nextDirection != held) graph->SetGraphVariableFloat(heldDirection, nextDirection);
         }
     }
@@ -442,7 +427,7 @@ struct UpdateAnimation {
 struct PlayerUpdateAnimation {
     static void thunk(RE::Actor* actor, float delta) {
         if (actor && delta > 0.0f) {
-            if (g_enabled.load(std::memory_order_relaxed)) PivotStep(actor, delta);
+            PivotStep(actor, delta);
             UpdateAnimation::Step(actor, delta);
         }
         func(actor, delta);
@@ -450,8 +435,6 @@ struct PlayerUpdateAnimation {
     static inline REL::Relocation<decltype(thunk)> func;
 };
 }  // namespace
-
-void SetEnabled(bool on) { g_enabled.store(on); }
 
 void ResetOnLoad() {
     {
@@ -523,58 +506,6 @@ bool RebindLadderSpeed(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder) {
         EnsureVariable(graph, kLadderHoldVariable, 0.0f);
     }
     return done;
-}
-
-void NoteSwitchSample(RE::hkbBehaviorGraph* graph, RE::hkbNode* selector) {
-    if (g_switchSample.load() || !selector) return;
-    auto* data = graph ? graph->data.get() : nullptr;
-    const auto* set = selector->variableBindingSet.get();
-    if (!data || !set || !NodeFactory::SameVTable(set, RE::VTABLE_hkbVariableBindingSet) || !set->bindings._data ||
-        set->bindings._size < 1 || set->bindings._size > 8)
-        return;
-    for (int i = 0; i < set->bindings._size; ++i) {
-        const auto& b = set->bindings._data[i];
-        const char* path = BindingPath(b);
-        if (!path || std::strcmp(path, "selectedGeneratorIndex") != 0 || static_cast<std::int8_t>(b.bindingMode) != 0 ||
-            b.variableIndex < 0 || b.variableIndex >= data->variableInfos._size ||
-            data->variableInfos._data[b.variableIndex].m_type != RE::hkbVariableInfo::VARIABLE_TYPE_INT32)
-            continue;
-        g_switchBinding.store(i);
-        g_switchSample.store(selector);
-        return;
-    }
-}
-const RE::hkbNode* SwitchSample() { return g_switchSample.load(); }
-
-bool BindSwitch(RE::hkbBehaviorGraph* graph, RE::hkbNode* selector) {
-    const auto* sample = g_switchSample.load();
-    const int at = g_switchBinding.load();
-    auto* data = graph ? graph->data.get() : nullptr;
-    const auto* old = sample ? sample->variableBindingSet.get() : nullptr;
-    if (!selector || !old || at < 0 || at >= old->bindings._size || !data || !data->stringData ||
-        !data->variableInitialValues)
-        return false;
-    auto& names = data->stringData->variableNames;
-    if (names._size != data->variableInfos._size) return false;
-    int variable = NodeFactory::FindName(names, kOffVariable);
-    if (variable < 0) {
-        const int count = names._size;
-        variable = data->AddIntVariable(RE::hkStringPtr(kOffVariable), g_enabled.load() ? 0 : 1);
-        if (variable != count || names._size != count + 1 || data->variableInfos._size != count + 1) return false;
-    } else if (data->variableInfos._data[variable].m_type != RE::hkbVariableInfo::VARIABLE_TYPE_INT32)
-        return false;
-    auto* set = static_cast<RE::hkbVariableBindingSet*>(NodeFactory::AllocZero(sizeof(RE::hkbVariableBindingSet)));
-    auto* item = static_cast<Binding*>(NodeFactory::AllocZero(sizeof(Binding)));
-    std::memcpy(set, old, sizeof(*set));
-    NodeFactory::InitRefObj(set, RE::VTABLE_hkbVariableBindingSet);
-    *item = old->bindings._data[at];
-    item->variableIndex = variable;
-    NodeFactory::OwnArray(set->bindings, item, 1);
-    set->indexOfActivationBinding = -1;
-    selector->variableBindingSet.reset(set);
-    selector->areBindablesCached = false;
-    g_any.store(true);
-    return true;
 }
 
 void Install() {

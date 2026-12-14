@@ -11,7 +11,4 @@ ConditionFlow::Value Evaluate(RE::ActorHandle initiator, RE::ActorHandle target,
 // Sweep the actor's own collision shape from where it stands, straight to a destination on the same
 // height. The partner never blocks. kFalse = blocked; kUnavailable when the query cannot run.
 ConditionFlow::Value Path(std::uint64_t id, RE::Actor* actor, RE::Actor* partner, const RE::NiPoint3& destination);
-// Called synchronously before native placement; no live transforms are changed.
-void BeforePlacement(std::uint64_t request, RE::ActorHandle initiator, RE::ActorHandle target,
-    RE::bhkCharacterController* moving, const RE::hkVector4& destination);
 }

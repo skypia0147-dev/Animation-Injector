@@ -1,6 +1,5 @@
 #include "core/LocomotionGraph.h"
 #include "core/LocomotionDrive.h"
-#include "core/LocomotionToggle.h"
 #include "core/AnimDataRegistry.h"
 #include "core/BlenderLayout.h"
 #include "core/NodeFactory.h"
@@ -8,6 +7,8 @@
 #include "core/VanillaLadders.h"
 #include "runtime/ActionRegistry.h"
 #include "Settings.h"
+#include "core/NodeChildren.h"
+#include "runtime/TextUtil.h"
 
 #include <atomic>
 #include <unordered_map>
@@ -21,42 +22,8 @@ using Havok::NodeNamed;
 using Havok::Readable;
 using Havok::StateTaggingLayout;
 
-struct RawArr {
-    void* data;
-    std::int32_t size;
-    std::int32_t capFlags;
-};
-struct Child {
-    RE::hkbNode* node;
-    void* info;
-};
-// The node's children as the engine lists them (hkbNode virtuals 8 and 9), as GraphInjector's ListChildren.
-int ListChildren(RE::hkbNode* node, std::vector<Child>& buffer) {
-    using GetMaxFn = int (*)(RE::hkbNode*, int);
-    using GetChildrenFn = void (*)(RE::hkbNode*, int, RawArr*);
-    auto** vt = *reinterpret_cast<void***>(node);
-    const int max = reinterpret_cast<GetMaxFn>(vt[8])(node, 0);
-    if (max <= 0 || max > 4096) return 0;
-    buffer.assign(static_cast<std::size_t>(max), Child{});
-    RawArr arr{
-        buffer.data(), 0, static_cast<std::int32_t>(static_cast<std::uint32_t>(max) | NodeFactory::kDontDealloc)};
-    struct ChildrenOut {
-        RawArr* arr;
-        std::int32_t n;
-        std::int32_t pad;
-    } out{&arr, 0, 0};
-    reinterpret_cast<GetChildrenFn>(vt[9])(node, 0, reinterpret_cast<RawArr*>(&out));
-    return std::clamp(arr.size, 0, max);
-}
-
-std::string Lower(std::string_view s) {
-    std::string out(s);
-    for (auto& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-std::atomic_bool g_enabled{true};
-std::atomic_bool g_any{false};  // a project was patched (Toggle has something to switch)
+using NodeChildren::Child;
+using TextUtil::Lower;
 
 // Whether the vanilla record of a covered name is a walk/run speed ladder: a separate walk slot and run slot (the
 // lowest and highest slot at 1x) that play different files. A blender of a covered name that is another ladder
@@ -72,19 +39,11 @@ bool SpeedLadder(const VanillaLadders::Ladder* v) {
     return walk >= 0 && run > walk && std::string_view(v->slots[walk].animation) != v->slots[run].animation;
 }
 
-void Notify(const char* text) {
-    using func_t = void(const char*, const char*, bool);
-    static REL::Relocation<func_t> func{RELOCATION_ID(52050, 52933)};
-    func(text, nullptr, true);
-}
-
 // <Tree weapon="2HW" use="2HM">: two-handed axes and hammers move with the greatsword's locomotion, as the 2HW Move
 // Fix behavior patch did (1hm_locomotion #0839 2HW_iStateGen.pDefaultGenerator -> 2HM's, #0304
 // SneakWeap_DirectionMSG.generators[6] -> [5]). Every node and value is checked first (names, iState 7, 13 sneak
-// generators in the vanilla order); anything else leaves the graph as it was. Each place gets a switch to vanilla's
-// node (OwnLocomotion::Switch), as the own trees' places do, so Toggle turns it back to vanilla too (review R6, 11-20).
-void AxesAs2HM(const char* graphName, RE::hkbBehaviorGraph* graph, const std::function<bool(std::size_t)>& room,
-    RE::hkbNode* tag2HW, RE::hkbNode* tag2HM, RE::hkbNode* sneak) {
+// generators in the vanilla order); anything else leaves the graph as it was.
+void AxesAs2HM(const char* graphName, RE::hkbNode* tag2HW, RE::hkbNode* tag2HM, RE::hkbNode* sneak) {
     if (!tag2HW || !tag2HM || !NodeFactory::SameVTable(tag2HW, RE::VTABLE_BSiStateTaggingGenerator) ||
         !NodeFactory::SameVTable(tag2HM, RE::VTABLE_BSiStateTaggingGenerator)) {
         logger::warn("[Tree] {}: 2HW use=\"2HM\" — the 2HW/2HM iState generators were not found; axes move as before",
@@ -103,10 +62,8 @@ void AxesAs2HM(const char* graphName, RE::hkbBehaviorGraph* graph, const std::fu
     }
     const std::string before = NodeFactory::NodeName(hw->pDefaultGenerator);
     if (hw->pDefaultGenerator != hm->pDefaultGenerator) {
-        auto* shared = OwnLocomotion::Switch(graph, reinterpret_cast<RE::hkbNode*>(hm->pDefaultGenerator),
-            reinterpret_cast<RE::hkbNode*>(hw->pDefaultGenerator), "AI_Switch_2HWShared", room);
-        hw->pDefaultGenerator = reinterpret_cast<RE::hkbGenerator*>(shared);
-        NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(shared));
+        hw->pDefaultGenerator = hm->pDefaultGenerator;
+        NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(hw->pDefaultGenerator));
     }
     std::string sneakNote = "sneak selector not found";
     if (sneak && NodeFactory::SameVTable(sneak, RE::VTABLE_hkbManualSelectorGenerator)) {
@@ -116,10 +73,8 @@ void AxesAs2HM(const char* graphName, RE::hkbBehaviorGraph* graph, const std::fu
             NodeNamed(g._data[5], "Sneak2HM_DirectionBlend") &&
             (NodeNamed(g._data[6], "Sneak2HW_DirectionBlend") || g._data[6] == g._data[5])) {
             if (g._data[6] != g._data[5]) {
-                auto* shared = OwnLocomotion::Switch(graph, reinterpret_cast<RE::hkbNode*>(g._data[5]),
-                    reinterpret_cast<RE::hkbNode*>(g._data[6]), "AI_Switch_Sneak2HWShared", room);
-                g._data[6] = reinterpret_cast<RE::hkbGenerator*>(shared);
-                NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(shared));
+                g._data[6] = g._data[5];
+                NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(g._data[6]));
             }
             sneakNote = "sneak uses Sneak2HM_DirectionBlend";
         } else
@@ -158,8 +113,7 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
     // 1HM_Behavior's H2H_SprintPoseBehavior and 1HM_Readied_MSG (OwnLocomotion::FullBodyArms).
     RE::hkbNode* armPose = nullptr;
     RE::hkbNode* readied = nullptr;
-    RE::hkbNode* readiedBlend = nullptr;       // H2H_1HM_Readied_Blend
-    RE::hkbBehaviorGraph* armGraph = nullptr;  // the graph they are in
+    RE::hkbNode* readiedBlend = nullptr;  // H2H_1HM_Readied_Blend
     const bool anyOwn = locomotion.AnyOwnTree();
     std::vector<AnimData::ClipCopy> copies;
     std::vector<Child> buffer;
@@ -196,9 +150,6 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
             if (NodeFactory::SameVTable(node, RE::VTABLE_hkbBlenderGenerator)) note(node);
             if (block && anyOwn && _stricmp(NodeFactory::NodeName(node), "Shd_Locomotion_MSG") == 0)
                 blockSelector = node;
-            // A vanilla selector bound to an int variable: what the own trees' switches are copied from.
-            if (locomotion.AnyTree() && NodeFactory::SameVTable(node, RE::VTABLE_hkbManualSelectorGenerator))
-                LocomotionDrive::NoteSwitchSample(graph, node);
             if (locomotion.AnyTree() && !block) {
                 const char* n = NodeFactory::NodeName(node);
                 if (_stricmp(n, "2HW_iStateGen") == 0)
@@ -213,17 +164,16 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
                     sneakSelector = node;
                 else if (_stricmp(n, "Sneak2HW_DirectionBlend") == 0)
                     tree.sneak2HW = node;
-                else if (_stricmp(n, "H2H_SprintPoseBehavior") == 0) {
+                else if (_stricmp(n, "H2H_SprintPoseBehavior") == 0)
                     armPose = node;
-                    armGraph = graph;
-                } else if (_stricmp(n, "1HM_Readied_MSG") == 0)
+                else if (_stricmp(n, "1HM_Readied_MSG") == 0)
                     readied = node;
                 else if (_stricmp(n, "H2H_1HM_Readied_Blend") == 0)
                     readiedBlend = node;
             }
             // Behavior references lead into other graphs; those graphs are walked on their own.
             if (NodeFactory::SameVTable(node, RE::VTABLE_hkbBehaviorReferenceGenerator)) continue;
-            const int count = ListChildren(node, buffer);
+            const int count = NodeChildren::List(node, buffer);
             for (int i = count - 1; i >= 0; --i) stack.push_back(buffer[i].node);
         }
         // <Tree>: each weapon's own tree is made from its source kind's; its direction blenders hold their direction
@@ -237,9 +187,9 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
             for (std::size_t w = 0; w < kTreeKinds.size(); ++w) {
                 const auto weapon = static_cast<TreeWeapon>(w);
                 if (locomotion.Use(weapon) == TreeUse::kShared)
-                    AxesAs2HM(graphName, graph, fits, tree.tag2HW, tree.tag2HM, sneakSelector);
+                    AxesAs2HM(graphName, tree.tag2HW, tree.tag2HM, sneakSelector);
                 else if (locomotion.Use(weapon) == TreeUse::kOwn) {
-                    const auto built = OwnLocomotion::Build(weapon, graph, character, tree, copies, fits);
+                    const auto built = OwnLocomotion::Build(weapon, character, tree, copies, fits);
                     if (weapon == TreeWeapon::kH2H) unarmedTree = !built.directionBlenders.empty();
                     take(built);
                 }
@@ -249,7 +199,7 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
         if (block)
             for (std::size_t w = 0; w < kTreeKinds.size(); ++w)
                 if (const auto weapon = static_cast<TreeWeapon>(w); locomotion.Use(weapon) == TreeUse::kOwn)
-                    take(OwnLocomotion::BuildBlock(weapon, graph, character, blockSelector, copies, fits));
+                    take(OwnLocomotion::BuildBlock(weapon, character, blockSelector, copies, fits));
         if (blenders.empty()) continue;
         summary.blenders += static_cast<int>(blenders.size());
         // The ladders read the held axis (LocomotionDrive::kLadderSpeedVariable): SpeedSampled, kept through a turn.
@@ -284,7 +234,7 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
                     ++directions;
             }
             if (NodeFactory::SameVTable(node, RE::VTABLE_hkbBehaviorReferenceGenerator)) continue;
-            const int count = ListChildren(node, buffer);
+            const int count = NodeChildren::List(node, buffer);
             for (int i = count - 1; i >= 0; --i) pending.push_back(buffer[i].node);
         }
         summary.directions += directions;
@@ -303,36 +253,12 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
     if (locomotion.AnyTree() && !treesDone)
         logger::warn("[Tree] <Tree> is declared, but this project has no Melee_Locomotion_Behavior graph");
     // Unarmed's own tree shows on the whole body: after the loop, as 1HM_Behavior may come before the locomotion graph.
-    if (unarmedTree)
-        OwnLocomotion::FullBodyArms(
-            armGraph, armPose, readied, readiedBlend, [&](std::size_t nodes) { return room(armGraph, nodes); });
+    if (unarmedTree) OwnLocomotion::FullBodyArms(armPose, readied, readiedBlend);
     if (!copies.empty()) AnimData::QueueCopies(std::move(copies));
-    g_any.store(true);
     logger::info("[Locomotion] {} direction blenders ({} read the held axis), {} direction blends hold their "
                  "direction; own trees {} nodes; {} covered blender names not in this project",
         summary.blenders, summary.ladders, summary.directions, summary.nodes, missing);
     return summary;
 }
 
-bool Enabled() { return g_enabled.load(); }
-
-void Toggle() {
-    if (!g_any.load()) {
-        Notify("Animation Injector: no <Locomotion> is loaded");
-        return;
-    }
-    const bool on = !g_enabled.load();
-    g_enabled.store(on);
-    LocomotionDrive::SetEnabled(on);
-    logger::info("[Locomotion] {}", on ? "on" : "off (vanilla)");
-    Notify(on ? "Animation Injector: locomotion ON" : "Animation Injector: locomotion OFF (vanilla)");
-}
-
 }  // namespace AnimationInjector::LocomotionGraph
-
-namespace AnimationInjector::LocomotionToggle {
-void OnKeyDown(std::uint32_t code) {
-    const auto key = FrameworkSettings::Get().ladderToggleKey;
-    if (key && code == static_cast<std::uint32_t>(key)) LocomotionGraph::Toggle();
-}
-}  // namespace AnimationInjector::LocomotionToggle
