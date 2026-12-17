@@ -18,6 +18,7 @@
 #include "core/BoundedNodeSearch.h"
 #include "core/OwnLocomotion.h"
 #include "core/LocomotionGraph.h"
+#include "core/SyncPointFix.h"
 #include "core/UpperLayer.h"
 #include <atomic>
 #include <bit>
@@ -2772,6 +2773,10 @@ HkbSymbolIdMap* SymbolHook(RE::hkbBehaviorGraph* a_master, const RE::BSScrapArra
     // <Locomotion> trees and held directions (core/LocomotionGraph.h), after the actions: they keep the node budget first.
     if (mapsEmpty && eventRig == PairedRig::Kind::kCharacter && !firstPersonPath) {
         const bool renumbering = NodeIdRenumber::Active();
+        // Vanilla locomotion clips missing a foot sync point (core/SyncPointFix.h), before the trees copy them.
+        const auto sync = SyncPointFix::Apply(a_master, a_graphs);
+        logger::info("[SyncPoints] '{}': written={} clips, {} neighbor pairs still differ", a_path ? a_path : "(none)",
+            sync.written, sync.mismatched);
         LocomotionGraph::Apply(a_master, a_graphs, a_character, [&](RE::hkbBehaviorGraph* graph, std::size_t nodes) {
             auto* root = graph ? graph->rootGenerator.get() : nullptr;
             return root && (renumbering || CountNodes(root) + nodes + kNodeIdsKeptFree <= kNodeIdLimit);
