@@ -23,8 +23,10 @@ struct Variable {
 //   <Variable name="iMyMod_Strafe" type="int" source="strafeInput"/>    the same, but 0 while the keys turn the
 //                                                                  character instead of moving it sideways (True
 //                                                                  Directional Movement's directional setting)
+//   <Variable name="iMyMod_Foot" type="int" source="foot"/>            the foot that last touched the ground, every
+//                                                                  actor: 1 left (FootLeft), 2 right (FootRight)
 // Apart from the game so the declaration parser and its tests can use it.
-enum class Source : std::uint8_t { kNone, kMoveInput, kStrafeInput };
+enum class Source : std::uint8_t { kNone, kMoveInput, kStrafeInput, kFoot };
 struct Registered {
     std::string name;
     Type type = Type::kInt;

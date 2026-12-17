@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(VCPKG_TARGET_TRIPLET "x64-windows-static" CACHE STRING "" FORCE)
-project(AnimationInjector VERSION 1.1.9)
+project(AnimationInjector VERSION 1.2.0)
 enable_language(RC)
 add_executable(AnimationInjectorFileLifetimeTests EXCLUDE_FROM_ALL tests/AnimationFileLifetime.cpp)
 target_include_directories(AnimationInjectorFileLifetimeTests PRIVATE tests/file_lifetime_stubs tests/hook_watch_stub src)
@@ -218,6 +218,13 @@ add_executable(AnimationInjectorUpperStabilizeTests EXCLUDE_FROM_ALL tests/Upper
 target_include_directories(AnimationInjectorUpperStabilizeTests PRIVATE src)
 target_compile_options(AnimationInjectorUpperStabilizeTests PRIVATE /utf-8)
 # XML format 6: condition cards, starts onto actions (T1-T7), the attributes and renamed elements, older forms named.
+# The default Exit point (12-16): the blend ends with the clip (runtime/DefaultExits.h).
+add_executable(AnimationInjectorDefaultExitTests EXCLUDE_FROM_ALL tests/DefaultExits.cpp src/Settings.cpp src/declarations/XmlV2.cpp src/declarations/Cards.cpp src/declarations/ConditionFlowXml.cpp)
+target_include_directories(AnimationInjectorDefaultExitTests PRIVATE src)
+target_compile_definitions(AnimationInjectorDefaultExitTests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(AnimationInjectorDefaultExitTests PRIVATE /utf-8)
+target_precompile_headers(AnimationInjectorDefaultExitTests REUSE_FROM AnimationInjectorTestPch)
+target_link_libraries(AnimationInjectorDefaultExitTests PRIVATE CommonLibSSE::CommonLibSSE pugixml::pugixml)
 add_executable(AnimationInjectorFormat6Tests EXCLUDE_FROM_ALL tests/Format6.cpp src/Settings.cpp src/declarations/XmlV2.cpp src/declarations/Cards.cpp src/declarations/ConditionFlowXml.cpp)
 target_include_directories(AnimationInjectorFormat6Tests PRIVATE src)
 target_compile_definitions(AnimationInjectorFormat6Tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)

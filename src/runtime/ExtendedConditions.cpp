@@ -246,8 +246,11 @@ ConditionFlow::Value Evaluate(const ConditionFlowXml::Predicate& p, RE::Actor* s
         // Any attack stage: a melee swing, a bow or crossbow draw, a bash (attackState other than none).
         if (p.option == "attacking") {
             // The engine's attack stage, or the graph's IsAttacking: attacks played by behavior mods (a BFCO sprint
-            // power attack, 11-07) can leave the stage at none.
-            if (state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone) return Value::kTrue;
+            // power attack, 11-07) can leave the stage at none. So do a set's own attacks: the engine's attack event
+            // is blocked and the action plays in its place (12-17: a sprint stop cut an NBTP - MCO sprint power
+            // attack when the sprint key was let go 0.2 s into it).
+            if (state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone || Actions::AttackPlaying(subject))
+                return Value::kTrue;
             static const RE::BSFixedString isAttacking("IsAttacking");
             bool value = false;
             return boolean(subject->GetGraphVariableBool(isAttacking, value) && value);

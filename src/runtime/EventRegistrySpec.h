@@ -59,6 +59,10 @@ enum class EventOp : std::uint8_t {
     // A clip an animation replacer swapped in names its own this way (a left-hand swing in one moveset).
     kAttackDataOn,
     kAttackDataOff,
+    // A registered graph variable `name` set to `value` on the actor (1.2.0), as its <VariableRegistry> type: bool
+    // (value 0 = false), int or float. Kept by the graph (and the save) until the next write: a mod's own state an
+    // Open Animation Replacer condition reads, with no plugin file and no spell.
+    kGraphSet,
 };
 // The actors a function changes. A registered event's function changes its sender (kSender, 0.12.273). A pair's
 // clip-time effect names a role (0.12.275): kInitiator started the pair, kReceiver is the actor it was started on
@@ -93,6 +97,7 @@ struct EventFunctionSpec {
     std::string file, bone;
     float volume = 1.0f;
     // kGlobalSet: `plugin`·`form` (a global) set to `value`; `restore` = back to the value before when the run ends.
+    // kGraphSet: the variable `name` set to `value`.
     float value = 0.0f;
     bool restore = false;
     // kModEvent: an SKSE mod event `name` with `text` and `number`, sent as the actor's. kAnimEvent: `name` only.
@@ -133,6 +138,7 @@ inline EventFunctionSpec WithValues(const EventFunctionSpec& registry, const Eve
     out.span = registry.span;
     out.name = registry.name;
     out.text = registry.text;
+    if (registry.op == EventOp::kGraphSet) out.value = registry.value;  // what it writes, not a number to tune
     out.gripHand = registry.gripHand;
     out.gripView = registry.gripView;
     out.strike.pick = registry.strike.pick;

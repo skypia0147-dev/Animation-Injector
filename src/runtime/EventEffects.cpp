@@ -8,6 +8,7 @@
 #include "runtime/AttackDataLayer.h"
 #include "runtime/ClipWindows.h"
 #include "runtime/FireArrow.h"
+#include "runtime/GraphVariables.h"
 #include "runtime/GripHold.h"
 #include "runtime/PairEventRoles.h"
 #include "runtime/PairFeatures.h"
@@ -128,6 +129,41 @@ RE::NiAVObject* BoneOf(RE::Actor* actor, const std::string& bone) {
     return node ? node : actor->Get3D();
 }
 // A sound file under Data (BSResource::ID from its path) or a registered sound descriptor, at a bone.
+// graphSet (1.2.0): a registered variable by name, as its type, its engine string made once (global rule 4-4 #3).
+// Main thread only. A name no file registers is not in the graphs: logged once and skipped.
+void SetGraphVariable(const EventFunctionSpec& f, RE::Actor* actor) {
+    struct Known {
+        bool registered = false;
+        GraphVariables::Type type = GraphVariables::Type::kInt;
+        RE::BSFixedString name;
+    };
+    static std::unordered_map<std::string, Known> known;
+    auto it = known.find(f.name);
+    if (it == known.end()) {
+        Known k;
+        for (const auto& v : GraphVariables::All())
+            if (_stricmp(v.name.c_str(), f.name.c_str()) == 0) {
+                k.registered = true;
+                k.type = v.type;
+                k.name = RE::BSFixedString(v.name.c_str());
+            }
+        if (!k.registered)
+            logger::warn(
+                "[EventEffects] graphSet '{}': no <VariableRegistry> registers it; nothing is written", f.name);
+        it = known.emplace(f.name, std::move(k)).first;
+    }
+    const auto& k = it->second;
+    if (!k.registered) return;
+    bool ok = false;
+    switch (k.type) {
+    case GraphVariables::Type::kBool: ok = actor->SetGraphVariableBool(k.name, f.value != 0.0f); break;
+    case GraphVariables::Type::kInt: ok = actor->SetGraphVariableInt(k.name, static_cast<std::int32_t>(f.value)); break;
+    case GraphVariables::Type::kFloat: ok = actor->SetGraphVariableFloat(k.name, f.value); break;
+    }
+    if (!ok)
+        logger::debug(
+            "[EventEffects] graphSet '{}' = {} refused by {:08X}'s active graph", f.name, f.value, actor->GetFormID());
+}
 void PlaySound(const EventFunctionSpec& f, RE::Actor* actor) {
     auto* audio = RE::BSAudioManager::GetSingleton();
     auto* node = BoneOf(actor, f.bone);
@@ -487,6 +523,7 @@ void RunOn(const EventFunctionSpec& f, const Context& context, RE::Actor* actor,
             global->value = f.value;
         }
         break;
+    case EventOp::kGraphSet: SetGraphVariable(f, actor); break;
     case EventOp::kModEvent:
         if (auto* source = SKSE::GetModCallbackEventSource()) {
             SKSE::ModCallbackEvent event{RE::BSFixedString(f.name), RE::BSFixedString(f.text), f.number, actor};

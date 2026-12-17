@@ -1373,13 +1373,20 @@ void ActionRunner::Update(float a_delta) {
         }
     }
     if (_emptyExit && _state == State::kActive && !_exitSent) ExitForLink();
-    if (_state == State::kActive && !_exitSent && _elapsed >= SafetyTime()) {
+    // A timed Exit point (end-…) goes from here, by the clip's own time (12-16). The end-relative trigger in the
+    // graph never came for a clip an animation replacer gives (every MCO attack, the moveset sprint stops: logs
+    // 11-29 and 12-16), and the action held its last pose until the safety exit 0.15 s after the clip's end, then
+    // blended from it. A point as far before the end as the clip is long goes at once (runtime/DefaultExits.h).
+    const auto& own = Spec();
+    const bool timedExit = !own.paired.enabled && own.exitTriggerBeforeEnd >= 0.0f && _clipDuration > 0.05f &&
+                           _elapsed >= _clipDuration - own.exitTriggerBeforeEnd;
+    if (_state == State::kActive && !_exitSent && (timedExit || _elapsed >= SafetyTime())) {
         RunTimedEffects(std::numeric_limits<float>::infinity());
         if (_state != State::kActive) return;
         PrepareExit(Spec().exitBlend);
         if (auto* p = Owner()) p->NotifyAnimationGraph(Fixed(Spec().events.exit));
         if (_state == State::kExiting) SetAnimationDriven(false);
-        logger::debug("[{}] safety Exit at {:.2f}s", Spec().id, _elapsed);
+        logger::debug("[{}] {} Exit at {:.2f}s", Spec().id, timedExit ? "timed" : "safety", _elapsed);
     }
 }
 

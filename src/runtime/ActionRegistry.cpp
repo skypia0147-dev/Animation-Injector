@@ -9,6 +9,7 @@
 #include "runtime/InputSink.h"
 #include "runtime/EventHistory.h"
 #include "runtime/ActionRegistry.h"
+#include "runtime/DefaultExits.h"
 #include "runtime/ClipPresence.h"
 #include "runtime/LowerMotion.h"
 #include "runtime/PartRunner.h"
@@ -397,6 +398,8 @@ Declared BuildDeclarations() {
         for (int j = 0; j < static_cast<int>(d.specs[from].links.size()); ++j)
             if (const auto to = d.ids.find(d.specs[from].links[j].action); to != d.ids.end())
                 d.incomingLinks[to->second].push_back({from, j});
+    logger::info("[Actions] default Exit points: {} actions end their blend with their clip",
+        ResolveDefaultExits(d.specs, d.ids));
     // A pair is the engine's to hold, a part action plays over the graph that takes these events itself, and a creature's
     // action is in its own root machine. A stagger holds the actor as the vanilla one does (2026-12-13 user decision).
     for (auto& spec : d.specs)
@@ -754,6 +757,7 @@ struct AnimEventHook {
                 // The locomotion's footsteps under a lower action's legs (runtime/LowerMotion.h).
                 if (a_ev->tag.c_str() && LowerMotion::DropsFootEvent(actor->GetFormID(), a_ev->tag.c_str()))
                     return RE::BSEventNotifyControl::kContinue;
+                InputVariables::ObserveFoot(actor, a_ev->tag);  // <Variable source="foot">
             }
         }
         return func(a_sink, a_ev, a_src);
@@ -1136,6 +1140,11 @@ bool HyperArmorFor(RE::Actor* a_actor) {
 bool StaggerPlaying(RE::Actor* a_actor) {
     return AnyRunnerOf(
         a_actor, [](const ActionRunner& r) { return r.IsActive() && Signals::IsStagger(r.Spec().signal); });
+}
+bool AttackPlaying(RE::Actor* a_actor) {
+    return AnyRunnerOf(a_actor, [](const ActionRunner& r) {
+        return r.IsActive() && (r.Spec().attack.enabled || r.Spec().blockCancels);
+    });
 }
 bool StartedSprintingFor(RE::Actor* a_actor) {
     return AnyRunnerOf(a_actor,

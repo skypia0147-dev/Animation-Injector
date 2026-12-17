@@ -233,7 +233,8 @@ const std::pair<std::string_view, EventOp> kOps[] = {{"hide", EventOp::kHide}, {
     {"fireArrow", EventOp::kFireArrow}, {"ragdoll", EventOp::kRagdoll}, {"strike", EventOp::kStrike},
     {"sound", EventOp::kSound}, {"globalSet", EventOp::kGlobalSet}, {"modEvent", EventOp::kModEvent},
     {"gripHold", EventOp::kGripHold}, {"gripRelease", EventOp::kGripRelease}, {"animEvent", EventOp::kAnimEvent},
-    {"attackDataOn", EventOp::kAttackDataOn}, {"attackDataOff", EventOp::kAttackDataOff}};
+    {"attackDataOn", EventOp::kAttackDataOn}, {"attackDataOff", EventOp::kAttackDataOff},
+    {"graphSet", EventOp::kGraphSet}};
 // <Do op="magic" action> (11-01): one function for a spell, the action says what it does.
 const std::pair<std::string_view, EventOp> kMagicActions[] = {
     {"cast", EventOp::kMagicCast}, {"add", EventOp::kMagicAdd}, {"remove", EventOp::kMagicRemove}};
@@ -367,7 +368,8 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
     choice(e, "op",
         {"hide", "show", "magic", "cost", "shake", "stopVelocity", "timeOn", "timeOff", "iframeOn", "iframeOff",
             "armorOn", "armorOff", "rotateOn", "rotateOff", "cancel", "fireArrow", "ragdoll", "strike", "sound",
-            "globalSet", "modEvent", "gripHold", "gripRelease", "animEvent", "attackDataOn", "attackDataOff"});
+            "globalSet", "modEvent", "gripHold", "gripRelease", "animEvent", "attackDataOn", "attackDataOff",
+            "graphSet"});
     choice(e, "action", {"cast", "add", "remove"});
     if (op == "magic")
         required(e, "action");
@@ -437,8 +439,9 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
             fail(e, "sound's file is a path under Data (sound\\fx\\…\\a.wav)");
     } else if (e.attribute("file") || e.attribute("bone") || e.attribute("volume"))
         fail(e, "file, bone and volume are used by sound only");
-    if (op != "globalSet" && (e.attribute("value") || e.attribute("restore")))
-        fail(e, "value and restore are used by globalSet only");
+    if (op != "globalSet" && op != "graphSet" && e.attribute("value"))
+        fail(e, "value is used by globalSet and graphSet only");
+    if (op != "globalSet" && e.attribute("restore")) fail(e, "restore is used by globalSet only");
     if (op == "modEvent") {
         if (use != DoUse::kValues && get(e, "name").empty()) fail(e, "modEvent needs a name");
     } else if (op == "animEvent") {
@@ -453,8 +456,17 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
             fail(e,
                 "attackDataOn needs a name: the attack data's event name (attackStart, attackStartLeftHand, bashStart)");
         if (e.attribute("text") || e.attribute("number")) fail(e, "text and number are used by modEvent only");
+    } else if (op == "graphSet") {
+        // A variable a <VariableRegistry> registers (1.2.0), set to `value` as its registered type.
+        if (use != DoUse::kValues) {
+            if (!GraphVariables::ValidName(get(e, "name")))
+                fail(e, "graphSet needs a name: a registered graph variable (1–64 letters, digits or underscores)");
+            required(e, "value");
+        } else if (e.attribute("value"))
+            fail(e, "graphSet's value is the registry's: what it writes");
+        if (e.attribute("text") || e.attribute("number")) fail(e, "text and number are used by modEvent only");
     } else if (e.attribute("name") || e.attribute("text") || e.attribute("number"))
-        fail(e, "name is used by modEvent, animEvent and attackDataOn; text and number by modEvent only");
+        fail(e, "name is used by modEvent, animEvent, attackDataOn and graphSet; text and number by modEvent only");
     // A hold of a hand's attachment bone (1.0.9): which hands (required where the registry or a clip time says what
     // it acts with) and which views (default third person). A release lets go at once.
     const bool grip = op == "gripHold" || op == "gripRelease";
@@ -494,7 +506,7 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
         f.bone = get(e, "bone", "spine");
         f.volume = number(e.attribute("volume"), 1.0f, 1.0f);
     }
-    if (op == "globalSet") {
+    if (op == "globalSet" || op == "graphSet") {
         const float value = e.attribute("value").as_float(0.0f);
         f.value = std::isfinite(value) ? value : 0.0f;
         f.restore = get(e, "restore") == "end";
@@ -509,7 +521,7 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
         const float n = e.attribute("number").as_float(0.0f);
         f.number = std::isfinite(n) ? n : 0.0f;
     }
-    if (op == "animEvent" || op == "attackDataOn") f.name = get(e, "name");
+    if (op == "animEvent" || op == "attackDataOn" || op == "graphSet") f.name = get(e, "name");
     f.stamina = number(e.attribute("stamina"), 0, 100000);
     f.magicka = number(e.attribute("magicka"), 0, 100000);
     f.health = number(e.attribute("health"), 0, 100000);
@@ -1019,7 +1031,7 @@ struct Compiler {
                 const auto op = get(d, "op");
                 if (!op.empty() &&
                     !has({"hide", "show", "magic", "shake", "stopVelocity", "ragdoll", "strike", "sound", "globalSet",
-                             "modEvent", "fireArrow", "gripHold", "gripRelease", "animEvent"},
+                             "modEvent", "fireArrow", "gripHold", "gripRelease", "animEvent", "graphSet"},
                         op))
                     fail(d,
                         "Not a clip-time function of an ordinary action: " + op +
@@ -1241,6 +1253,7 @@ struct Compiler {
                 shape(e, {"at", "blend"});
                 // A loop has no end to exit before: it ends by a transition, a move cancel or its maxHold.
                 if (s.loop.enabled && e.attribute("at")) fail(e, "a loop has no end: no Exit at");
+                s.exitAtSet = static_cast<bool>(e.attribute("at"));
                 num(e, "blend", 5);
                 auto t = time(e, "at", Basis::End, "end-0.05");
                 if (t.starts_with("@"))
@@ -1846,11 +1859,12 @@ std::vector<GraphVariables::Registered> Variables(Node registry, const std::stri
                                    : GraphVariables::Type::kInt;
         if (v.attribute("source")) {
             const auto source = get(v, "source");
-            if (source != "moveInput" && source != "strafeInput")
-                fail(v, "source value is not supported: " + source + " (moveInput, strafeInput)");
+            if (source != "moveInput" && source != "strafeInput" && source != "foot")
+                fail(v, "source value is not supported: " + source + " (moveInput, strafeInput, foot)");
             if (r.type != GraphVariables::Type::kInt) fail(v, "source=\"" + source + "\" needs type=\"int\"");
-            r.source =
-                source == "moveInput" ? GraphVariables::Source::kMoveInput : GraphVariables::Source::kStrafeInput;
+            r.source = source == "moveInput"     ? GraphVariables::Source::kMoveInput
+                       : source == "strafeInput" ? GraphVariables::Source::kStrafeInput
+                                                 : GraphVariables::Source::kFoot;
         }
         r.file = sourceName;
         out.push_back(std::move(r));

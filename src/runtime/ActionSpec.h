@@ -217,6 +217,9 @@ struct ActionSpec {
     // Charge (10-30): an on="end" transition takes the Exit point (seconds before the clip's end) from the exit
     // trigger, which is then not made: the runner calls ActionLinks::ReachedEnd there. <0 = none.
     float endLinkAt = -1.0f;
+    // <Exit at> written (12-16): without it a whole-body action's Exit point is its blend before the clip's end, so the
+    // blend ends with the clip instead of holding its last pose (runtime/ActionRegistry.cpp ResolveDefaultExits).
+    bool exitAtSet = false;
     float enterBlend = -1.0f;  // 진입 블렌드(초). <0 = 기존 효과 재사용
     float exitBlend = -1.0f;   // 퇴장 블렌드(초). <0 = 기존 효과 재사용
     std::string source;        // 선언 출처 (파일 경로)

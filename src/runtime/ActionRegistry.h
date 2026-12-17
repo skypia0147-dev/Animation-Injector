@@ -57,6 +57,9 @@ const std::vector<std::pair<int, int>>& IncomingLinks(int action);
 ActionRunner& Runner(int a_idx);  // The player's runner, created on first use.
 // Any thread: an action with signal="Staggered" (runtime/SignalNames.h) plays on the actor and has not begun to leave.
 bool StaggerPlaying(RE::Actor* a_actor);
+// Any thread: an attack action (attack="…") or an action between two attacks plays on the actor and has not begun to
+// leave. The engine's attack stage stays none through it, so the attacking condition reads this too (1.2.0).
+bool AttackPlaying(RE::Actor* a_actor);
 // The actor's runner. create: made if missing, otherwise nullptr when the action never ran for it.
 // Main thread only for NPCs: idle NPC entries are removed there, which ends the raw pointer's lifetime.
 ActionRunner* RunnerFor(RE::Actor* a_actor, int a_idx, bool a_create);

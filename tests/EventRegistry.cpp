@@ -304,6 +304,33 @@ int main() {
         }
         Check(Rejected("<EventRegistry><Event name='X'><Do op='animEvent'/></Event></EventRegistry>"),
             "an animation event needs a name");
+        // 1.2.0: a registered graph variable set by an event or at a clip time.
+        {
+            const auto p = Parse("<EventRegistry><Event name='Loop'><Do op='graphSet' name='bMy_Loop' value='1'/>"
+                                 "</Event></EventRegistry><Action id='A' clip='a.hkx'><Do at='0.3' op='graphSet' "
+                                 "name='iMy_State' value='3'/><EventValues><Event name='Loop'><Do op='graphSet' "
+                                 "delay='0.1'/></Event></EventValues></Action>");
+            Check(p.ok && p.events[0].functions[0].op == EventOp::kGraphSet &&
+                      p.events[0].functions[0].name == "bMy_Loop" && p.events[0].functions[0].value == 1.0f &&
+                      p.actions[0].pairFeatures.timed.size() == 1 &&
+                      p.actions[0].pairFeatures.timed[0].function.value == 3.0f,
+                "a graph variable set parses, registered or at a clip time");
+            if (p.ok) {
+                const auto run = WithValues(p.events[0].functions[0], p.actions[0].eventValues[0].functions[0]);
+                Check(run.name == "bMy_Loop" && run.value == 1.0f && run.delay == 0.1f,
+                    "a graph variable set writes the registry's value with the action's delay");
+            }
+        }
+        Check(Rejected("<EventRegistry><Event name='X'><Do op='graphSet' value='1'/></Event></EventRegistry>"),
+            "a graph variable set needs a name");
+        Check(Rejected("<EventRegistry><Event name='X'><Do op='graphSet' name='a.b' value='1'/></Event>"
+                       "</EventRegistry>"),
+            "a graph variable set names a variable");
+        Check(Rejected("<EventRegistry><Event name='X'><Do op='graphSet' name='bA'/></Event></EventRegistry>"),
+            "a graph variable set needs a value");
+        Check(Rejected("<Action id='A' clip='a.hkx'><EventValues><Event name='X'><Do op='graphSet' value='2'/></Event>"
+                       "</EventValues></Action>"),
+            "a graph variable set's value is the registry's");
         Check(Rejected("<EventRegistry><Event name='X'><Do op='animEvent' name='A' text='b'/></Event></EventRegistry>"),
             "an animation event takes no text");
         Check(Rejected("<EventRegistry><Event name='X'><Do op='hide' name='A'/></Event></EventRegistry>"),

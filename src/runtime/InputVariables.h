@@ -12,6 +12,10 @@
 //                              An OAR condition on TDM's own global cannot tell this inside an action: TDM sees
 //                              no movement input there and reports directional whatever the setting.
 //
+//   source="foot" (int)        the foot that last touched the ground: 1 left, 2 right (0 until the first step
+//                              since the load). Every actor, from its FootLeft / FootRight events, so a moveset
+//                              picks a stop idle by foot in Open Animation Replacer without playing an action.
+//
 // An Open Animation Replacer condition reads it by name (CompareValues, graphVariable of type Int), so a moveset
 // picks its directional attacks without a key tracking plugin. Only the player has input: every other actor's
 // variable stays at its initial 0.
@@ -24,5 +28,7 @@ namespace AnimationInjector::InputVariables {
 void Update();
 // Loads: what was written is forgotten, so the next Update writes again.
 void Reset();
+// Any thread, from the animation event hook: an actor's footstep, written on the main thread's next Update.
+void ObserveFoot(RE::Actor* actor, const RE::BSFixedString& tag);
 
 }  // namespace AnimationInjector::InputVariables

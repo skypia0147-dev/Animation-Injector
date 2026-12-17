@@ -329,7 +329,17 @@ int main() {
             Check(rejected(R"(<Variable name="a.b" type="int"/>)"), "names are letters, digits and underscores");
             Check(rejected(R"(<Variable name="a" type="int"/><Variable name="A" type="bool"/>)"),
                 "one name once, ignoring case");
-            Check(rejected(R"(<Variable name="a" type="int" source="keys"/>)"), "a source is moveInput or strafeInput");
+            Check(rejected(R"(<Variable name="a" type="int" source="keys"/>)"),
+                "a source is moveInput, strafeInput or foot");
+            {
+                std::vector<GraphVariables::Registered> s;
+                Check(parse(R"(<VariableRegistry><Variable name="iMy_Foot" type="int" source="foot"/>)"
+                            "</VariableRegistry>",
+                          s) &&
+                          s.size() == 1 && s[0].source == GraphVariables::Source::kFoot,
+                    "a foot variable");
+                Check(rejected(R"(<Variable name="a" type="float" source="foot"/>)"), "foot is an int");
+            }
             {
                 std::vector<GraphVariables::Registered> s;
                 Check(parse(R"(<VariableRegistry><Variable name="iMy_Strafe" type="int" source="strafeInput"/>)"

@@ -550,6 +550,7 @@ int wmain(int argc, wchar_t** argv) {
             std::cout << "Variable " << v.name << " type=" << variableType(v.type)
                       << (v.source == GraphVariables::Source::kMoveInput        ? " source=moveInput"
                              : v.source == GraphVariables::Source::kStrafeInput ? " source=strafeInput"
+                             : v.source == GraphVariables::Source::kFoot        ? " source=foot"
                                                                                 : "")
                       << '\n';
         for (auto& a : out) {

@@ -3,6 +3,8 @@
 #include "runtime/GraphVariables.h"
 #include "runtime/InputSink.h"
 #include "runtime/TdmMovement.h"
+#include <atomic>
+#include <mutex>
 
 namespace AnimationInjector::InputVariables {
 
@@ -16,12 +18,27 @@ struct Group {
 };
 Group g_move, g_strafe;
 bool g_built = false;
+// source="foot": the names (built once on the main thread, then only read), and the steps the event hook heard.
+std::vector<RE::BSFixedString> g_foot;
+std::atomic_bool g_footReady = false;
+struct Step {
+    RE::ActorHandle actor;
+    int value;
+};
+std::mutex g_stepLock;
+std::vector<Step> g_steps;
+constexpr std::size_t kMaxSteps = 512;
 
 void Build() {
     if (std::exchange(g_built, true)) return;
     for (const auto& v : Actions::RegisteredVariables()) {
         if (v.source == GraphVariables::Source::kMoveInput) g_move.names.emplace_back(v.name.c_str());
         if (v.source == GraphVariables::Source::kStrafeInput) g_strafe.names.emplace_back(v.name.c_str());
+        if (v.source == GraphVariables::Source::kFoot) g_foot.emplace_back(v.name.c_str());
+    }
+    if (!g_foot.empty()) {
+        logger::info("[InputVariable] {} variables follow each actor's last footstep", g_foot.size());
+        g_footReady.store(true);
     }
     if (!g_move.names.empty() || !g_strafe.names.empty())
         logger::info("[InputVariable] {} variables follow the player's movement input, {} its strafing input",
@@ -41,8 +58,29 @@ void Write(RE::PlayerCharacter* player, Group& group, int value, const char* wha
 }
 }  // namespace
 
+void ObserveFoot(RE::Actor* actor, const RE::BSFixedString& tag) {
+    if (!g_footReady.load(std::memory_order_acquire) || !actor) return;
+    static const RE::BSFixedString left("FootLeft"), right("FootRight");
+    const int value = tag == left ? 1 : tag == right ? 2 : 0;
+    if (!value) return;
+    std::lock_guard guard(g_stepLock);
+    if (g_steps.size() < kMaxSteps) g_steps.push_back({actor->GetHandle(), value});
+}
+
 void Update() {
     Build();
+    if (g_footReady.load(std::memory_order_relaxed)) {
+        std::vector<Step> steps;
+        {
+            std::lock_guard guard(g_stepLock);
+            steps.swap(g_steps);
+        }
+        for (const auto& step : steps) {
+            const auto actor = step.actor.get();
+            if (!actor || !actor->Is3DLoaded()) continue;
+            for (const auto& name : g_foot) actor->SetGraphVariableInt(name, step.value);
+        }
+    }
     if (g_move.names.empty() && g_strafe.names.empty()) return;
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (!player || !player->Is3DLoaded()) return;
@@ -57,6 +95,8 @@ void Update() {
 void Reset() {
     g_move.written = g_strafe.written = -1;
     g_move.refusedLogged = g_strafe.refusedLogged = false;
+    std::lock_guard guard(g_stepLock);
+    g_steps.clear();
 }
 
 }  // namespace AnimationInjector::InputVariables
