@@ -7,6 +7,7 @@
 #include "runtime/ClipPresence.h"
 #include "runtime/PairFeatures.h"
 #include "core/ClipHooks.h"
+#include "core/SyncPointFix.h"
 #include "core/NodeFactory.h"
 #include "core/GraphInjector.h"
 #include "core/LocomotionDrive.h"
@@ -112,6 +113,8 @@ struct Activate {
                 logger::warn("[Clip] '{}' animation name could not be added to animationNames", a_this->name.c_str());
         }
         func(a_this, a_ctx);
+        // Foot sync points the engine just made from a vanilla file's wrong annotations (core/SyncPointFix.h).
+        SyncPointFix::OnClipActivated(a_this);
         // Any clip that sends a registered window's on and off events owns that window (11-02).
         if (auto* ac = a_this->animationControl.get(); ac && ac->binding && ac->binding->animation.get())
             ClipWindows::Activated(a_this, ac->binding->animation.get(), ActorForContext(a_ctx));
