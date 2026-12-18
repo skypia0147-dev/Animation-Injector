@@ -7,6 +7,7 @@
 #include "runtime/LowerMotion.h"
 #include "runtime/TdmMovement.h"
 #include "core/NodeChildren.h"
+#include "core/WalkSplit.h"
 
 #include <algorithm>
 #include <atomic>
@@ -328,6 +329,8 @@ struct UpdateAnimation {
         // also stands for a moment as it ends, 12-04 user report "the side turns went wrong"), read once at the first
         // graph that has the axis.
         bool ladderRead = false, kept = false, runningMoving = false, standing = false, letGo = false;
+        WalkSplit::Share walkShare;  // <Walk> (core/WalkSplit.h): the walk alone, read with the ladder's values
+        const bool walkSplit = WalkSplit::Any();
         float actorSpeed = 0.0f, walkSpeed = 0.0f, runSpeed = 0.0f;
         // The actor's values, read once at the first graph that needs them.
         const auto activeIndex = manager->GetRuntimeData().activeGraph;
@@ -343,6 +346,7 @@ struct UpdateAnimation {
                 graph->GetGraphVariableFloat(sampled, sampledNow)) {
                 if (!ladderRead) {
                     ladderRead = true;
+                    if (walkSplit) walkShare = WalkSplit::Step(actor, delta);
                     float ignored = 0.0f;
                     kept = LowerMotion::HeldSpeed(actor->GetFormID(), ignored);
                     const auto* state = actor->AsActorState();
@@ -373,6 +377,7 @@ struct UpdateAnimation {
                     axisNow, sampledNow, kept, runningMoving, standing, letGo, walkSpeed, runSpeed, delta, timer);
                 if (next != axisNow) graph->SetGraphVariableFloat(ladderName, next);
                 if (timer != timerBefore) graph->SetGraphVariableFloat(ladderHoldName, timer);
+                if (walkSplit) WalkSplit::Write(graph.get(), next, walkShare, next != axisNow);
                 // The player stopping: the ladders' clips slow with the Speed and stand still. A stop from a run or walk
                 // slows by the Speed over the Speed it began at (the axis is SpeedSampled's scale, not Speed's: 112
                 // against 80 in the 12-07 walk); the stop after a lower action, whose Speed fell to 0 in the action,
@@ -449,6 +454,7 @@ void ResetOnLoad() {
     g_pivot = Pivot{};
     g_playerLadderStep.store(1.0f);
     g_playerStopFrom = 1.0f;
+    WalkSplit::Reset();
 }
 
 void NoteLadderClips(RE::hkbNode* ladder) {
@@ -506,6 +512,10 @@ bool RebindLadderSpeed(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder) {
         EnsureVariable(graph, kLadderHoldVariable, 0.0f);
     }
     return done;
+}
+
+bool RebindLadderAxis(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder, const char* variable) {
+    return RebindParameter(graph, ladder, "blendParameter", kLadderSpeedVariable, variable, true);
 }
 
 void Install() {

@@ -1807,10 +1807,10 @@ std::string triggerName(Node st) {
     for (const unsigned char c : raw) out += std::isalnum(c) ? static_cast<char>(c) : '_';
     return out;
 }
-// <Locomotion><Tree weapon use/><Except set/></Locomotion> (runtime/LadderSpec.h). One <Tree> per weapon kind, one
-// <Except> per set. An empty <Locomotion/> is every set.
+// <Locomotion><Tree weapon use/><Except set/><Walk speed blend/></Locomotion> (runtime/LadderSpec.h). One <Tree> per
+// weapon kind, one <Except> per set, one <Walk>. An empty <Locomotion/> is every set.
 LocomotionSpec Locomotion(Node locomotion, const std::string& sourceName) {
-    shape(locomotion, {}, {"Tree", "Except"});
+    shape(locomotion, {}, {"Tree", "Except", "Walk"});
     LocomotionSpec spec;
     spec.declared = true;
     spec.sourceName = sourceName;
@@ -1837,6 +1837,14 @@ LocomotionSpec Locomotion(Node locomotion, const std::string& sourceName) {
         auto& excepted = spec.except[static_cast<std::size_t>(*set)];
         if (excepted) fail(e, "The same set is left out twice: " + get(e, "set"));
         excepted = true;
+    }
+    bool walk = false;
+    for (auto w : locomotion.children("Walk")) {
+        shape(w, {"speed", "blend"});
+        if (walk) fail(w, "One <Walk> only");
+        walk = true;
+        spec.walkSpeed = static_cast<float>(numeric(w, required(w, "speed"), 1000, 1));
+        if (w.attribute("blend")) spec.walkBlend = static_cast<float>(numeric(w, get(w, "blend"), 2, 0));
     }
     return spec;
 }

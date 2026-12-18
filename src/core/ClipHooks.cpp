@@ -8,6 +8,7 @@
 #include "runtime/PairFeatures.h"
 #include "core/ClipHooks.h"
 #include "core/SyncPointFix.h"
+#include "core/WalkSplit.h"
 #include "core/NodeFactory.h"
 #include "core/GraphInjector.h"
 #include "core/LocomotionDrive.h"
@@ -115,6 +116,8 @@ struct Activate {
         func(a_this, a_ctx);
         // Foot sync points the engine just made from a vanilla file's wrong annotations (core/SyncPointFix.h).
         SyncPointFix::OnClipActivated(a_this);
+        // Whether the actor's walk is made for <Walk> (core/WalkSplit.h).
+        WalkSplit::OnClipActivated(a_this, a_ctx);
         // Any clip that sends a registered window's on and off events owns that window (11-02).
         if (auto* ac = a_this->animationControl.get(); ac && ac->binding && ac->binding->animation.get())
             ClipWindows::Activated(a_this, ac->binding->animation.get(), ActorForContext(a_ctx));
@@ -147,6 +150,7 @@ struct Activate {
 // The speed ladders' clips of the player stopping after a lower action (core/LocomotionDrive.h LadderClipStep).
 struct Update {
     static void thunk(RE::hkbClipGenerator* a_this, const RE::hkbContext& a_ctx, float a_step) {
+        WalkSplit::OnClipUpdate(a_this, a_ctx);
         func(a_this, a_ctx, a_step * LocomotionDrive::LadderClipStep(a_this, a_ctx));
     }
     static inline REL::Relocation<decltype(thunk)> func;
@@ -202,6 +206,7 @@ struct Deactivate {
     static void thunk(RE::hkbClipGenerator* a_this, const RE::hkbContext& a_ctx) {
         func(a_this, a_ctx);
         ClipWindows::Deactivated(a_this);
+        WalkSplit::OnClipDeactivated(a_this);
         int action = -1, variant = -1;
         if (!Actions::FindClip(a_this->name.c_str(), action, variant)) return;
         if (Actions::Spec(action).paired.enabled) return;

@@ -4,6 +4,7 @@
 #include "core/BlenderLayout.h"
 #include "core/NodeFactory.h"
 #include "core/OwnLocomotion.h"
+#include "core/WalkSplit.h"
 #include "core/VanillaLadders.h"
 #include "runtime/ActionRegistry.h"
 #include "Settings.h"
@@ -91,6 +92,8 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
     Summary summary;
     const auto& locomotion = Actions::Locomotion();
     if (locomotion.Empty()) return summary;
+    const bool walk = locomotion.walkSpeed > 0.0f;
+    WalkSplit::Prepare(locomotion.walkSpeed, locomotion.walkBlend);
     // The blender names of every set the declaration covers; the Block sets name the same blenders as the others,
     // in BlockBehavior only.
     std::unordered_map<std::string, LadderSet> rows, blockRows;
@@ -208,6 +211,7 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
             if (LocomotionDrive::RebindLadderSpeed(graph, node)) {
                 ++axes;
                 LocomotionDrive::NoteLadderClips(node);
+                if (walk && WalkSplit::BindLadder(graph, node)) ++summary.walks;
             }
         summary.ladders += axes;
         // The direction blends over these blenders read the held direction (LocomotionDrive::kDirectionVariable).
@@ -255,9 +259,9 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
     // Unarmed's own tree shows on the whole body: after the loop, as 1HM_Behavior may come before the locomotion graph.
     if (unarmedTree) OwnLocomotion::FullBodyArms(armPose, readied, readiedBlend);
     if (!copies.empty()) AnimData::QueueCopies(std::move(copies));
-    logger::info("[Locomotion] {} direction blenders ({} read the held axis), {} direction blends hold their "
-                 "direction; own trees {} nodes; {} covered blender names not in this project",
-        summary.blenders, summary.ladders, summary.directions, summary.nodes, missing);
+    logger::info("[Locomotion] {} direction blenders ({} read the held axis, {} their walk's), {} direction blends hold "
+                 "their direction; own trees {} nodes; {} covered blender names not in this project",
+        summary.blenders, summary.ladders, summary.walks, summary.directions, summary.nodes, missing);
     return summary;
 }
 

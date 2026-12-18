@@ -11,6 +11,7 @@
 //   <Locomotion>
 //     <Tree weapon="2HW" use="own"/>
 //     <Except set="Sneak"/>
+//     <Walk speed="120" blend="0.3"/>
 //   </Locomotion>
 //
 // <Tree> gives a weapon kind that moves with another kind's locomotion in vanilla a tree of its own
@@ -18,6 +19,9 @@
 // opposite turn (core/LocomotionGraph.h, core/LocomotionDrive.h). The direction blenders' walk / run ladders stay
 // vanilla's: the split that played a walk or a run alone at the rate that kept the feet on the ground was removed in
 // 1.1.6 (12-04, user decision). There are no numbers to declare.
+// <Walk> (12-18, user decision: walking and running apart again, walking at For Honor's pace) sets the walking speed of
+// the game's movement types (core/WalkSplit.h) and plays a walk made at that speed, a file with the AI_WalkSplit
+// annotation, alone: no run mixed in, at its own speed. Every other walk file keeps vanilla's walk / run mix.
 // Header only: the parser and the loader use it, and every test target that builds them gets it without a source.
 namespace AnimationInjector {
 
@@ -135,6 +139,9 @@ struct LocomotionSpec {
     bool declared = false;                       // a <Locomotion> was read
     std::array<bool, kLadderSetCount> except{};  // by LadderSet: <Except set>
     std::array<TreeSpec, 2> trees;               // by TreeWeapon
+    // <Walk speed blend>: 0 = no <Walk> (movement types and ladders as they are).
+    float walkSpeed = 0.0f;  // units per second, every direction
+    float walkBlend = 0.3f;  // seconds the walk alone blends in or out (12-18 user: 0.3 whatever the speed does)
     std::string sourceName;                      // the file that declared it
     // The set's direction blends hold their direction. The sets of a weapon's own tree exist only with that tree.
     bool Applies(LadderSet set) const {

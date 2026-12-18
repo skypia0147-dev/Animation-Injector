@@ -17,6 +17,8 @@
 // The direction blenders themselves are vanilla's: their slots, weights and playback speeds are not changed (12-04,
 // user decision: the walk / run split and the playback that kept the feet on the ground were removed in 1.1.6). An own
 // tree's files are made to step as the vanilla clips they stand in for.
+//   <Walk> (12-18, user decision): each covered ladder reads its walk slot's axis instead (core/WalkSplit.h), so a
+//          walk file made at the declared walking speed plays alone.
 namespace AnimationInjector::LocomotionGraph {
 
 // Whether `graph` may take `nodes` more nodes (GraphInjector's node id budget).
@@ -26,6 +28,7 @@ struct Summary {
     int blenders = 0;    // direction blenders found with a covered name
     int directions = 0;  // direction blends that hold their direction
     int ladders = 0;     // direction blenders that read the held axis (LocomotionDrive::kLadderSpeedVariable)
+    int walks = 0;       // of those, the ones that read their walk slot's axis (<Walk>, core/WalkSplit.h)
     int nodes = 0;       // nodes the trees made
 };
 

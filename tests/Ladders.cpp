@@ -5,6 +5,7 @@
 #include "runtime/EventRegistrySpec.h"
 #include "runtime/LadderSpec.h"
 #include "runtime/MoveHold.h"
+#include "runtime/WalkAxis.h"
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -139,6 +140,52 @@ int main() {
         Check(Rejected(
                   R"(<Locomotion><Ladder set="1HM" direction="forward" walkUntil="111" runFrom="325"/></Locomotion>)"),
             "ladder rows are gone");
+        // The ladder axis for a walk made at 120 (runtime/WalkAxis.h).
+        {
+            // What the engine's axis stands for at 80 (measured 11-15): the run's part forward, the strafe run's sideways.
+            Check(std::fabs(MixPart(80.0f, 58.5f, 351.0f, kVanillaWalkCycle) - 0.16f) < 0.01f, "vanilla forward at 80");
+            Check(std::fabs(MixPart(80.0f, 52.8f, 154.5f, 2.0f) - 0.42f) < 0.01f, "vanilla sideways at 80");
+            for (const float next : {154.5f, 285.0f, 351.0f}) {
+                float before = 0.0f;
+                bool rising = true, smooth = true, right = true;
+                for (float axis = 0.5f; axis < next + 20.0f; axis += 0.5f) {
+                    const float now = WalkAxis(axis, 45.45f, next, 120.0f);
+                    rising = rising && now >= before;
+                    smooth = smooth && now - before < 4.0f;
+                    before = now;
+                    if (axis > 45.45f && axis < next) {
+                        const float speed = MixSpeed(axis, 45.45f, next, kVanillaWalkCycle);
+                        const float f = (now - 45.45f) / (next - 45.45f);
+                        if (speed > 121.0f)
+                            right = right && std::fabs(MixSpeed(120.0f + f * (next - 120.0f), 120.0f, next,
+                                                           kMadeWalkCycle) - speed) < 0.5f;
+                        else if (speed < 120.0f)
+                            right = right && now <= 45.46f;
+                    }
+                }
+                Check(rising && smooth, "the axis rises without a jump");
+                Check(right, "the mix moves at the engine's speed");
+                Check(Near(WalkAxis(next, 45.45f, next, 120.0f), next), "the run alone stays");
+            }
+            Check(Near(WalkAxis(80.0f, 45.0f, 107.0f, 120.0f), 80.0f), "a next slot slower than the walk: as it is");
+        }
+        // <Walk speed blend> (core/WalkSplit.h).
+        {
+            const auto none = Parse(R"(<Locomotion/>)");
+            Check(none.ok && none.locomotion.walkSpeed == 0.0f, "no <Walk>: movement types as they are");
+            const auto walk = Parse(R"(<Locomotion><Walk speed="120"/></Locomotion>)");
+            Check(walk.ok && Near(walk.locomotion.walkSpeed, 120.0f) && Near(walk.locomotion.walkBlend, 0.3f),
+                "<Walk speed>, blend 0.3 by default");
+            const auto blend = Parse(R"(<Locomotion><Walk speed="110" blend="0.5"/></Locomotion>)");
+            Check(blend.ok && Near(blend.locomotion.walkSpeed, 110.0f) && Near(blend.locomotion.walkBlend, 0.5f),
+                "<Walk blend>");
+            Check(Parse(R"(<Locomotion><Walk speed="120" blend="0"/></Locomotion>)").ok, "blend 0 switches at once");
+            Check(Rejected(R"(<Locomotion><Walk/></Locomotion>)"), "speed is required");
+            Check(Rejected(R"(<Locomotion><Walk speed="0"/></Locomotion>)"), "speed is at least 1");
+            Check(Rejected(R"(<Locomotion><Walk speed="120" blend="3"/></Locomotion>)"), "blend is at most 2");
+            Check(Rejected(R"(<Locomotion><Walk speed="120" run="342"/></Locomotion>)"), "unknown attribute");
+            Check(Rejected(R"(<Locomotion><Walk speed="120"/><Walk speed="110"/></Locomotion>)"), "one <Walk>");
+        }
         Check(Rejected(R"(<Locomotion smoothing="0.1"/>)"), "smoothing is gone");
         Check(Rejected(R"(<Locomotion runUpperBody="true"/>)"), "runUpperBody is gone");
         Check(Rejected(R"(<Locomotion axes="own"/>)"), "axes is gone");

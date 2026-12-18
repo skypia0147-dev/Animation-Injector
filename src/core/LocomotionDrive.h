@@ -52,6 +52,9 @@ inline constexpr const char* kLadderHoldVariable = "AI_LadderSpeedHold";
 // variables to `graph` once. False (one warning) when the binding is not the expected one: the ladder keeps
 // SpeedSampled.
 bool RebindLadderSpeed(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder);
+// Graph pass, after RebindLadderSpeed: the ladder reads `variable` (a float added once) instead of
+// kLadderSpeedVariable (core/WalkSplit.h). False (one warning) when its binding is not kLadderSpeedVariable.
+bool RebindLadderAxis(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder, const char* variable);
 // Graph pass: a speed ladder's clips, by name. The player stopping (no movement key, LadderHold at work) steps them
 // by the falling Speed, 0 standing (12-04 user report after a lower action: the arms swung on as the legs stopped;
 // 12-07 any stop), the way 1.1.5 played them at Speed / their file's speed.
