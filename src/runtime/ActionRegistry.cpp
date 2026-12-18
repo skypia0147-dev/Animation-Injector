@@ -1142,9 +1142,8 @@ bool StaggerPlaying(RE::Actor* a_actor) {
         a_actor, [](const ActionRunner& r) { return r.IsActive() && Signals::IsStagger(r.Spec().signal); });
 }
 bool AttackPlaying(RE::Actor* a_actor) {
-    return AnyRunnerOf(a_actor, [](const ActionRunner& r) {
-        return r.IsActive() && (r.Spec().attack.enabled || r.Spec().blockCancels);
-    });
+    return AnyRunnerOf(a_actor,
+        [](const ActionRunner& r) { return r.IsActive() && (r.Spec().attack.enabled || r.Spec().blockCancels); });
 }
 bool StartedSprintingFor(RE::Actor* a_actor) {
     return AnyRunnerOf(a_actor,

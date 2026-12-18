@@ -746,7 +746,7 @@ Key names are physical keys, whatever the keyboard input language.
 
 ## Locomotion
 
-`<Locomotion>` smooths vanilla's locomotion blends and gives the weapons that borrow another weapon's locomotion in vanilla one of their own. Vanilla's blend of the walk and run by speed (its slots, weights and playback rates) is not changed (1.1.6).
+`<Locomotion>` smooths vanilla's locomotion blends and gives the weapons that borrow another weapon's locomotion in vanilla one of their own. Vanilla's blend of the walk and run by speed (its slots, weights and playback rates) changes only with a `<Walk>` or a `<Run>` (see "Walk and run played apart" below).
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -758,7 +758,7 @@ Key names are physical keys, whatever the keyboard input language.
 </AnimationSet>
 ```
 
-- `<Locomotion/>` alone applies to every weapon state. There are no numbers to write.
+- `<Locomotion/>` alone applies to every weapon state. Only `<Walk>` and `<Run>` take numbers.
 - Holding the direction on a stop: in vanilla the direction value changes while stopping, so the stop blend sweeps through other directions' animations. With a `<Locomotion>`, a stop keeps the direction it was moving in.
 - A cross blend on a turn to the opposite way (see "Turning to the opposite way" below).
 - Turning while walking: the engine changes the direction value in about 0.08 s even when walking, so the direction blend seems to cut from one direction to the next. With a `<Locomotion>`, at walking speeds (60 to 200 units per second) the direction blend follows the direction value with a 0.15 s time constant (a 45 degree turn is nearly done in 0.45 s). Running, starting, stopping and opposite turns are unchanged.
@@ -768,7 +768,7 @@ Key names are physical keys, whatever the keyboard input language.
   - `weapon="2HW"` (two-handed axes and hammers): vanilla plays the 2HM direction ladders on its legs only and a direction-less walk/run blend on its arms. `use="2HM"`: moving and sneaking both use the greatsword's (2HM) ones. The axe or hammer is held like a greatsword while moving. `use="own"`: builds a 2HW tree laid out like 2HM's. Sneaking is like 2HM's: sneak legs, this tree's upper body.
   - `weapon="H2H"` (unarmed): vanilla plays the one-handed tree whole. `use="own"` makes a copy of that tree for unarmed alone and points the unarmed state at it. One-handed weapons are unchanged. Unarmed sneaking plays the common sneak tree and is not changed.
   - The files of `use="own"`: each slot of the tree plays the original file's name with its prefix replaced, `meshes\actors\character\animations\2HW_<name>.hkx` (from the 2HM files, for example `2HW_RunForward.hkx`) or `H2H_<name>.hkx` (from the 1HM files, for example `H2H_RunForward.hkx`), when that file exists, else the original file. Foot sync and footsteps come from the file's own `FootLeft` and `FootRight` annotations, so every file needs both.
-  - Keeping the feet on the ground: an own file plays in the original file's slot at the same rate and mixes with the other slots as in vanilla. The mixed slots play together at a shared cycle length, so for the feet to hold, make both the file's **ground speed** (the speed a planted foot slides back at) and its **cycle length** (each foot once) the original file's. With only one of them matching, the feet slide while the slots mix. The original files' ground speeds (game units per second) and lengths (seconds):
+  - Keeping the feet on the ground: an own file plays in the original file's slot at the same rate and mixes with the other slots as in vanilla. The mixed slots play together at a shared cycle length, so for the feet to hold, make both the file's **ground speed** (the speed a planted foot slides back at) and its **cycle length** (each foot once) the original file's. With only one of them matching, the feet slide while the slots mix. A file that plays alone under `<Walk>` or `<Run>` is made at the declared speed instead. The original files' ground speeds (game units per second) and lengths (seconds):
 
     | Original file | Forward | Forward diagonals (right, left) | Sides (right, left) | Backward diagonals (right, left) | Backward |
     |---|---|---|---|---|---|
@@ -783,7 +783,34 @@ Key names are physical keys, whatever the keyboard input language.
   - Moving while blocking gets the same tree, so that weapon walks with these files instead of the original weapon's legs (blocking uses the lower body only, and the upper body is the block pose).
 - One file in the whole game declares it: `SKSE\Plugins\AnimationInjector\Locomotion\Locomotion.xml` (names ignoring case). That file holds the `<Locomotion>` and nothing else (with an action or an event registration in it the whole file is skipped). A `<Locomotion>` in any other XML is not read, and the log says so.
 - When two mods ship one, the files share a path, so the mod manager's (MO2 and others) higher-priority mod's file is used whole. An own tree's HKX files follow the same priority. Put the mod's name in the `AnimationSet`'s `id` (the log names whose file it is).
-- Comparing with vanilla: set a key at `[Debug] iLadderToggleKey` in `AnimationInjector.ini` to switch it on and off in game. Off, the own trees (`<Tree use="own">`) go back to the vanilla trees and the direction hold stops.
+- Comparing with vanilla: set a key at `[Debug] iLadderToggleKey` in `AnimationInjector.ini` to switch it on and off in game. Off, the own trees (`<Tree use="own">`) go back to the vanilla trees and the direction hold stops. The key does not turn off the movement speeds of `<Walk>` and `<Run>`.
+
+### Walk and run played apart (`<Walk>`, `<Run>`, 1.2.0)
+
+Vanilla mixes some of the run into a walk and some of the walk into a run. The feet of the two animations step at different speeds, so they slide by as much as the two mix. `<Walk>` and `<Run>` set the movement speed, and a file made at that speed plays alone with nothing mixed in. Both are optional, and one can be used without the other.
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<AnimationSet version="6" id="WalkAndRun">
+  <Locomotion>
+    <Walk speed="120" blend="0.3"/>
+    <Run speed="320" blend="0.3"/>
+  </Locomotion>
+</AnimationSet>
+```
+
+- `speed` (required, 1 to 1000): the speed the player and NPCs walk or run at in **every direction**, in game units per second. Vanilla walks at about 80 and runs at about 370 forward and sideways, about 200 backward.
+  - Sprinting, sneaking, swimming, riding, aiming a bow and moving while attacking keep vanilla's speeds.
+  - Moving while blocking is a walk at the `<Walk>` speed, in run mode too. Without a `<Walk>` it is vanilla's.
+  - Movement speed effects and the slowdown from equipment weight (running) multiply this speed as in vanilla.
+  - The speed also applies to the weapon states left out with `<Except>`.
+- `blend` (0 to 2 seconds, 0.3 by default): how long the two animations blend on the way into that gait. A run turning into a walk uses `<Walk>`'s value, a walk turning into a run uses `<Run>`'s. With only one of them declared, its value is used both ways.
+- **Annotation**: a walk file that plays alone carries the annotation `AI_WalkSplit`, a run file `AI_RunSplit` (ignoring case, at any time). A file replaced through OAR is judged by the annotation inside it.
+  - A file without the annotation mixes as in vanilla. The movement speed changes for it too, so the feet of a file made at vanilla's speed can slide more than before.
+  - Do not just add the annotation to a file made at vanilla's speed. The planted foot must move back at `speed` for the feet to hold. The file plays alone, so its cycle length is free.
+  - Leave it out of `RunStrafe` files (that slot does not play alone).
+- The playback rate of the animation stays the same when an effect or weight changes the movement speed.
+- In a weapon state left out with `<Except>`, a file with the annotation mixes as in vanilla too.
 
 ### Turning to the opposite way
 
