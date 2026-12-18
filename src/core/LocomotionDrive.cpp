@@ -7,7 +7,7 @@
 #include "runtime/LowerMotion.h"
 #include "runtime/TdmMovement.h"
 #include "core/NodeChildren.h"
-#include "core/WalkSplit.h"
+#include "core/GaitSplit.h"
 
 #include <algorithm>
 #include <atomic>
@@ -329,8 +329,9 @@ struct UpdateAnimation {
         // also stands for a moment as it ends, 12-04 user report "the side turns went wrong"), read once at the first
         // graph that has the axis.
         bool ladderRead = false, kept = false, runningMoving = false, standing = false, letGo = false;
-        WalkSplit::Share walkShare;  // <Walk> (core/WalkSplit.h): the walk alone, read with the ladder's values
-        const bool walkSplit = WalkSplit::Any();
+        bool partial = false;        // the player's stick part of the way
+        GaitSplit::Share gaitShare;  // <Walk>, <Run> (core/GaitSplit.h): a gait alone, read with the ladder's values
+        const bool gaitSplit = GaitSplit::Any();
         float actorSpeed = 0.0f, walkSpeed = 0.0f, runSpeed = 0.0f;
         // The actor's values, read once at the first graph that needs them.
         const auto activeIndex = manager->GetRuntimeData().activeGraph;
@@ -346,7 +347,6 @@ struct UpdateAnimation {
                 graph->GetGraphVariableFloat(sampled, sampledNow)) {
                 if (!ladderRead) {
                     ladderRead = true;
-                    if (walkSplit) walkShare = WalkSplit::Step(actor, delta);
                     float ignored = 0.0f;
                     kept = LowerMotion::HeldSpeed(actor->GetFormID(), ignored);
                     const auto* state = actor->AsActorState();
@@ -362,6 +362,8 @@ struct UpdateAnimation {
                         letGo = controls && !controls->data.autoMove &&
                                 std::fabs(controls->data.moveInputVec.x) < 0.1f &&
                                 std::fabs(controls->data.moveInputVec.y) < 0.1f;
+                        partial = controls && !controls->data.autoMove && !letGo &&
+                                  std::hypot(controls->data.moveInputVec.x, controls->data.moveInputVec.y) < 0.95f;
                         // Where a stop's axis comes down to (LadderHold::StopAxis): from the steady walking and running
                         // Speeds, whatever changed them (11-16, measured at SpeedMult 70..160).
                         if (letGo) {
@@ -369,6 +371,8 @@ struct UpdateAnimation {
                             runSpeed = actor->GetRunSpeed();
                         }
                     }
+                    if (gaitSplit)
+                        gaitShare = GaitSplit::Step(actor, delta, {kept, standing, letGo, partial, actorSpeed});
                 }
                 float timer = 0.0f;
                 graph->GetGraphVariableFloat(ladderHoldName, timer);
@@ -377,7 +381,7 @@ struct UpdateAnimation {
                     axisNow, sampledNow, kept, runningMoving, standing, letGo, walkSpeed, runSpeed, delta, timer);
                 if (next != axisNow) graph->SetGraphVariableFloat(ladderName, next);
                 if (timer != timerBefore) graph->SetGraphVariableFloat(ladderHoldName, timer);
-                if (walkSplit) WalkSplit::Write(graph.get(), next, walkShare, next != axisNow);
+                if (gaitSplit) GaitSplit::Write(graph.get(), next, gaitShare, next != axisNow);
                 // The player stopping: the ladders' clips slow with the Speed and stand still. A stop from a run or walk
                 // slows by the Speed over the Speed it began at (the axis is SpeedSampled's scale, not Speed's: 112
                 // against 80 in the 12-07 walk); the stop after a lower action, whose Speed fell to 0 in the action,
@@ -454,7 +458,7 @@ void ResetOnLoad() {
     g_pivot = Pivot{};
     g_playerLadderStep.store(1.0f);
     g_playerStopFrom = 1.0f;
-    WalkSplit::Reset();
+    GaitSplit::Reset();
 }
 
 void NoteLadderClips(RE::hkbNode* ladder) {

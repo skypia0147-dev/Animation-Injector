@@ -406,11 +406,14 @@ int validateJson(const wchar_t* path) {
                                 std::string(kTreeUseNames[static_cast<std::size_t>(locomotion.trees[i].use)]));
         jsonList(std::cout, trees);
     }
-    std::cout << ",\"walk\":";
-    if (locomotion.walkSpeed > 0.0f)
-        std::cout << "{\"speed\":" << locomotion.walkSpeed << ",\"blend\":" << locomotion.walkBlend << "}";
-    else
-        std::cout << "null";
+    for (const auto& [name, speed, blend] : {std::tuple{"walk", locomotion.walkSpeed, locomotion.walkBlend},
+             std::tuple{"run", locomotion.runSpeed, locomotion.runBlend}}) {
+        std::cout << ",\"" << name << "\":";
+        if (speed > 0.0f)
+            std::cout << "{\"speed\":" << speed << ",\"blend\":" << blend << "}";
+        else
+            std::cout << "null";
+    }
     {
         std::vector<std::string> variables;
         for (const auto& v : g_variables) variables.push_back(v.name);
@@ -553,6 +556,8 @@ int wmain(int argc, wchar_t** argv) {
                 std::cout << "Except " << LadderSetName(static_cast<LadderSet>(i)) << '\n';
         if (locomotion.walkSpeed > 0.0f)
             std::cout << "Walk speed=" << locomotion.walkSpeed << " blend=" << locomotion.walkBlend << '\n';
+        if (locomotion.runSpeed > 0.0f)
+            std::cout << "Run speed=" << locomotion.runSpeed << " blend=" << locomotion.runBlend << '\n';
         for (const auto& v : g_variables)
             std::cout << "Variable " << v.name << " type=" << variableType(v.type)
                       << (v.source == GraphVariables::Source::kMoveInput        ? " source=moveInput"

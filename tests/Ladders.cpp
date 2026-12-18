@@ -5,7 +5,7 @@
 #include "runtime/EventRegistrySpec.h"
 #include "runtime/LadderSpec.h"
 #include "runtime/MoveHold.h"
-#include "runtime/WalkAxis.h"
+#include "runtime/GaitShare.h"
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -140,36 +140,81 @@ int main() {
         Check(Rejected(
                   R"(<Locomotion><Ladder set="1HM" direction="forward" walkUntil="111" runFrom="325"/></Locomotion>)"),
             "ladder rows are gone");
-        // The ladder axis for a walk made at 120 (runtime/WalkAxis.h).
+        // The walk's and the run's own share of a ladder (runtime/GaitShare.h).
         {
-            // What the engine's axis stands for at 80 (measured 11-15): the run's part forward, the strafe run's sideways.
-            Check(std::fabs(MixPart(80.0f, 58.5f, 351.0f, kVanillaWalkCycle) - 0.16f) < 0.01f, "vanilla forward at 80");
-            Check(std::fabs(MixPart(80.0f, 52.8f, 154.5f, 2.0f) - 0.42f) < 0.01f, "vanilla sideways at 80");
-            for (const float next : {154.5f, 285.0f, 351.0f}) {
-                float before = 0.0f;
-                bool rising = true, smooth = true, right = true;
-                for (float axis = 0.5f; axis < next + 20.0f; axis += 0.5f) {
-                    const float now = WalkAxis(axis, 45.45f, next, 120.0f);
-                    rising = rising && now >= before;
-                    smooth = smooth && now - before < 4.0f;
-                    before = now;
-                    if (axis > 45.45f && axis < next) {
-                        const float speed = MixSpeed(axis, 45.45f, next, kVanillaWalkCycle);
-                        const float f = (now - 45.45f) / (next - 45.45f);
-                        if (speed > 121.0f)
-                            right = right && std::fabs(MixSpeed(120.0f + f * (next - 120.0f), 120.0f, next,
-                                                           kMadeWalkCycle) - speed) < 0.5f;
-                        else if (speed < 120.0f)
-                            right = right && now <= 45.46f;
-                    }
-                }
-                Check(rising && smooth, "the axis rises without a jump");
-                Check(right, "the mix moves at the engine's speed");
-                Check(Near(WalkAxis(next, 45.45f, next, 120.0f), next), "the run alone stays");
+            constexpr float dt = 1.0f / 60.0f;
+            GaitShare::Frame running{.run = 1.0f, .moving = true, .walkMade = true, .runMade = true, .seconds = dt};
+            GaitShare::Frame walking = running;
+            walking.run = 0.0f;
+            walking.walkActive = true;
+            const auto steps = [](GaitShare& share, const GaitShare::Frame& f, int n) {
+                for (int i = 0; i < n; ++i) share.Step(f);
+            };
+            GaitShare share;
+            steps(share, walking, 20);
+            Check(share.walk == 1.0f && share.run == 0.0f, "the walk alone after 0.3 s");
+            Check(Near(share.Axis(250.0f, 58.5f, 351.0f), 58.5f), "on its slot whatever the axis is");
+            bool straight = true;
+            for (int i = 1; i <= 17; ++i) {
+                share.Step(running);
+                // From slot to slot in a straight line, the ladder axis has no part.
+                straight = straight && std::fabs(share.Axis(i % 2 ? 0.0f : 900.0f, 58.5f, 351.0f) -
+                                                 (58.5f + 292.5f * static_cast<float>(i) / 18.0f)) < 0.1f;
             }
-            Check(Near(WalkAxis(80.0f, 45.0f, 107.0f, 120.0f), 80.0f), "a next slot slower than the walk: as it is");
+            Check(straight, "walk to run: a straight blend between the slots");
+            steps(share, running, 3);
+            Check(share.walk == 0.0f && share.run == 1.0f, "the run alone after 0.3 s");
+            Check(!share.Step(running), "steady: nothing to write");
+            Check(Near(share.Axis(289.0f, 58.5f, 351.0f), 351.0f), "a run slower than its slot is still the run alone");
+            Check(Near(share.Axis(289.0f, 0.0f, 0.0f), 289.0f), "a ladder without the slots keeps the axis");
+            Check(Near(share.Axis(289.0f, 58.5f, 0.0f), 289.0f), "a ladder without a run slot keeps the axis");
+            auto quick = walking;
+            quick.walkBlend = 0.0f;
+            GaitShare sudden = share;
+            sudden.Step(quick);
+            Check(sudden.walk == 1.0f && sudden.run == 0.0f, "blend 0 switches at once");
+
+            auto stop = running;  // a stop: back to the ladder axis within its way down
+            stop.moving = false;
+            GaitShare stopped = share;
+            steps(stopped, stop, 13);
+            Check(stopped.run == 0.0f, "a stop gives the run back in 0.2 s");
+
+            auto turn = running;  // a lower action: Speed 0, the run kept
+            turn.moving = false;
+            turn.kept = true;
+            GaitShare turned = share;
+            steps(turned, turn, 60);
+            Check(turned.run == 1.0f, "the run stays under a lower action");
+            steps(turned, running, 1);
+            Check(turned.run == 1.0f, "and after it");
+            auto stand = stop;
+            stand.standing = true;
+            steps(turned, stand, 30);
+            Check(turned.run == 1.0f, "standing after it the pose stays");
+            steps(turned, walking, 1);
+            Check(turned.run == 0.0f, "a key again takes the axis at once");
+
+            // Speeds between the two (an NPC, a stick part of the way): each gait its part, at rest there.
+            Check(GaitShare::RunPart(120.0f, 120.0f, 300.0f) == 0.0f &&
+                      GaitShare::RunPart(300.0f, 120.0f, 300.0f) == 1.0f,
+                "walking and running speeds are the gaits whole");
+            Check(GaitShare::RunPart(80.0f, 120.0f, 120.0f) == 0.0f, "one speed (blocking) walks");
+            auto part = running;
+            part.run = GaitShare::RunPart(205.5f, 120.0f, 300.0f);
+            GaitShare half = share;
+            steps(half, part, 60);
+            Check(Near(part.run, 0.5f) && Near(half.run, 0.5f) && Near(half.walk, 0.5f), "half way: half of each");
+            Check(Near(half.Axis(0.0f, 58.5f, 351.0f), 204.75f), "half way between the slots");
+
+            auto plain = running;  // another mod's run beside our walk
+            plain.runMade = false;
+            GaitShare mixed;
+            steps(mixed, walking, 20);
+            steps(mixed, plain, 20);
+            Check(mixed.walk == 0.0f && mixed.run == 0.0f, "a run file without the annotation keeps vanilla's mix");
         }
-        // <Walk speed blend> (core/WalkSplit.h).
+        // <Walk speed blend> (core/GaitSplit.h).
         {
             const auto none = Parse(R"(<Locomotion/>)");
             Check(none.ok && none.locomotion.walkSpeed == 0.0f, "no <Walk>: movement types as they are");
@@ -185,6 +230,17 @@ int main() {
             Check(Rejected(R"(<Locomotion><Walk speed="120" blend="3"/></Locomotion>)"), "blend is at most 2");
             Check(Rejected(R"(<Locomotion><Walk speed="120" run="342"/></Locomotion>)"), "unknown attribute");
             Check(Rejected(R"(<Locomotion><Walk speed="120"/><Walk speed="110"/></Locomotion>)"), "one <Walk>");
+        }
+        // <Run speed blend>: the same for running.
+        {
+            const auto run = Parse(R"(<Locomotion><Walk speed="120"/><Run speed="320" blend="0.4"/></Locomotion>)");
+            Check(run.ok && Near(run.locomotion.walkSpeed, 120.0f) && Near(run.locomotion.walkBlend, 0.3f) &&
+                      Near(run.locomotion.runSpeed, 320.0f) && Near(run.locomotion.runBlend, 0.4f),
+                "<Walk> and <Run>");
+            const auto only = Parse(R"(<Locomotion><Run speed="320"/></Locomotion>)");
+            Check(only.ok && only.locomotion.walkSpeed == 0.0f && Near(only.locomotion.runBlend, 0.3f), "<Run> alone");
+            Check(Rejected(R"(<Locomotion><Run blend="0.3"/></Locomotion>)"), "<Run> needs its speed");
+            Check(Rejected(R"(<Locomotion><Run speed="320"/><Run speed="300"/></Locomotion>)"), "one <Run>");
         }
         Check(Rejected(R"(<Locomotion smoothing="0.1"/>)"), "smoothing is gone");
         Check(Rejected(R"(<Locomotion runUpperBody="true"/>)"), "runUpperBody is gone");
