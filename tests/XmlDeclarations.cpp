@@ -414,6 +414,13 @@ int validateJson(const wchar_t* path) {
         else
             std::cout << "null";
     }
+    std::cout << ",\"starts\":{";
+    for (bool first = true; const auto set : kStartSets)
+        if (const auto& start = locomotion.starts[static_cast<std::size_t>(set)]; start.declared) {
+            std::cout << (first ? "\"" : ",\"") << LadderSetName(set) << "\":" << start.blend;
+            first = false;
+        }
+    std::cout << "}";
     {
         std::vector<std::string> variables;
         for (const auto& v : g_variables) variables.push_back(v.name);
@@ -558,6 +565,9 @@ int wmain(int argc, wchar_t** argv) {
             std::cout << "Walk speed=" << locomotion.walkSpeed << " blend=" << locomotion.walkBlend << '\n';
         if (locomotion.runSpeed > 0.0f)
             std::cout << "Run speed=" << locomotion.runSpeed << " blend=" << locomotion.runBlend << '\n';
+        for (const auto set : kStartSets)
+            if (const auto& start = locomotion.starts[static_cast<std::size_t>(set)]; start.declared)
+                std::cout << "Start " << LadderSetName(set) << " blend=" << start.blend << '\n';
         for (const auto& v : g_variables)
             std::cout << "Variable " << v.name << " type=" << variableType(v.type)
                       << (v.source == GraphVariables::Source::kMoveInput        ? " source=moveInput"

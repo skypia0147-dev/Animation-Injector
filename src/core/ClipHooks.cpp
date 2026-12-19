@@ -12,6 +12,7 @@
 #include "core/NodeFactory.h"
 #include "core/GraphInjector.h"
 #include "core/LocomotionDrive.h"
+#include "core/LocomotionStart.h"
 #include "core/UpperLayer.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/ActionRunner.h"
@@ -113,7 +114,13 @@ struct Activate {
             } else if (idx < 0)
                 logger::warn("[Clip] '{}' animation name could not be added to animationNames", a_this->name.c_str());
         }
+        // A start file beside one that plays begins at its time (core/LocomotionStart.h).
+        const float ownStart = a_this->startTime;
+        const float join = LocomotionStart::JoinTime(a_this, a_ctx);
+        if (join > 0.0f) a_this->startTime = join;
         func(a_this, a_ctx);
+        LocomotionStart::OnClipActivated(a_this, a_ctx);
+        if (join > 0.0f) a_this->startTime = ownStart;
         // Foot sync points the engine just made from a vanilla file's wrong annotations (core/SyncPointFix.h).
         SyncPointFix::OnClipActivated(a_this);
         // Whether the actor's walk or run is made for <Walk> / <Run> (core/GaitSplit.h).
@@ -152,6 +159,7 @@ struct Update {
     static void thunk(RE::hkbClipGenerator* a_this, const RE::hkbContext& a_ctx, float a_step) {
         GaitSplit::OnClipUpdate(a_this, a_ctx);
         func(a_this, a_ctx, a_step * LocomotionDrive::LadderClipStep(a_this, a_ctx));
+        LocomotionStart::OnClipUpdated(a_this);
     }
     static inline REL::Relocation<decltype(thunk)> func;
 };
@@ -207,6 +215,7 @@ struct Deactivate {
         func(a_this, a_ctx);
         ClipWindows::Deactivated(a_this);
         GaitSplit::OnClipDeactivated(a_this);
+        LocomotionStart::OnClipDeactivated(a_this);
         int action = -1, variant = -1;
         if (!Actions::FindClip(a_this->name.c_str(), action, variant)) return;
         if (Actions::Spec(action).paired.enabled) return;

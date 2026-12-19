@@ -28,8 +28,6 @@ struct Role {
     RE::NiPointer<RE::NiAVObject> scene, root;
     RE::NiPointer<RE::bhkCharacterController> controller;
     Pose before, goal;
-    RE::NiTransform captured;
-    PairStartBlend::Layer<RE::NiTransform> layer;
     std::uintptr_t generator = 0, character = 0;
     NativePairSpace::Snapshot space;
     RE::FormID lastCell = 0;
@@ -69,10 +67,12 @@ struct Blend {
     unsigned pivotHolds = 0;
     float pivotDrift = 0;
 };
-// Traced starts (docs/진단-페어시작-순간이동-0.12.161.md): each visible root equalled its actor
-// position in every frame, so the root layer written in Update does not reach the rendered frame and
-// an instant placement shows as a teleport. At activation the engine reorients the lead smoothly
-// from its cached pose to the scene start (rebased onto our goal) but snaps the other role.
+// Only the actors are placed and turned, never their visible bones: a bone written after the player's update is
+// overwritten by the engine's own pose before it is drawn (docs/진단-페어시작-순간이동-0.12.161.md), but stays
+// while the game is paused, when no pose is written. A root eased over the start blend was therefore seen only
+// with the console open, both actors back where they had stood (2026-12-19, Nexus nalwaz).
+// At activation the engine reorients the lead smoothly from its cached pose to the scene start (rebased onto our
+// goal) but snaps the other role.
 // The lead is the victim (prefix 2_; vanilla kill moves too). Every start (0.12.256, user decision)
 // keeps the victim's position and only turns it, which the engine does smoothly, and gives the whole
 // move to the attacker, which the engine snaps: the player too, when it is the attacker.
@@ -194,18 +194,8 @@ bool Valid(const RE::NiTransform& value) {
             if (!std::isfinite(x)) return false;
     return true;
 }
-bool Equal(const RE::NiTransform& a, const RE::NiTransform& b) {
-    if (!Valid(a) || !Valid(b) || (a.translate - b.translate).SqrLength() > .0001f ||
-        std::abs(a.scale - b.scale) > .00001f)
-        return false;
-    for (unsigned i = 0; i < 3; ++i)
-        for (unsigned j = 0; j < 3; ++j)
-            if (std::abs(a.rotate.entry[i][j] - b.rotate.entry[i][j]) > .00001f) return false;
-    return true;
-}
 const char* InvalidRole(const Role& role, RE::Actor* actor) {
-    // The blend owns a visible root, not a physics controller. A live controller
-    // replacement must not cancel it; Place separately checks its controller.
+    // A live controller replacement must not cancel the start; Place separately checks its controller.
     if (!Alive(actor)) return "participant-unavailable";
     if (!NativePairSpace::Compatible(role.space, SpaceOf(actor))) return "space-or-physics-changed";
     if (actor->Get3D(false) != role.scene.get()) return "actor-3d-changed";
@@ -216,31 +206,16 @@ const char* InvalidRole(const Role& role, RE::Actor* actor) {
     return "root-hierarchy-changed";
 }
 bool Same(const Role& role, RE::Actor* actor) { return InvalidRole(role, actor) == nullptr; }
-void Refresh(Role& role) {
-    RE::NiUpdateData update{};
-    update.flags = RE::NiUpdateData::Flag::kDisableCollision;
-    role.scene->UpdateDownwardPass(update, 0);
-}
-void Restore(Blend& blend) {
-    for (auto& role : blend.roles) {
-        auto actor = role.actor.get();
-        if (Same(role, actor.get()) && role.layer.Restore(role.root->local, Equal))
-            Refresh(role);
-        else
-            role.layer.owned = false;
-    }
-}
 // Something turning the attacker back every frame (elderwraith/RadiantWings 11-08: 217 restores in 3.25 s, the clip
 // stalled at 0.21 s and the attacker slid 131 units, then snapped): holding against it only fights. After that goes
 // on for PairAlignmentMath::kHeadingTugSeconds in a row the start lets it be. The pair's own motion is not such a
 // turn: its HKX's rotation moves the attacker off the held heading too (NoteOwnTurn).
-void Close(Blend& blend, bool restore, bool holdCamera = false) {
+void Close(Blend& blend, bool holdCamera = false) {
     if (blend.activation)
         for (auto& slot : activations) {
             auto expected = blend.activation;
             slot.compare_exchange_strong(expected, nullptr);
         }
-    if (restore) Restore(blend);
     RE::ActorHandle player;
     for (const auto& role : blend.roles)
         if (const auto actor = role.actor.get(); actor && actor->IsPlayerRef()) player = role.actor;
@@ -325,7 +300,6 @@ bool ReadRole(const SynchronizedSceneView::ActorInfo& info, Role& role, float& d
     role.space = SpaceOf(actor.get());
     role.lastCell = role.space.region.cell;
     role.before = Current(actor.get());
-    role.captured = root->world;
     role.generator = reinterpret_cast<std::uintptr_t>(gen);
     role.character = reinterpret_cast<std::uintptr_t>(info.character);
     role.generatorName = gen->name.c_str();
@@ -495,13 +469,13 @@ bool Prepare(const std::shared_ptr<Blend>& pending, const std::array<Mark, 2>& m
         }
     }
     if (!published) {
-        Close(*pending, false);
+        Close(*pending);
         skipped("activation-capacity");
         return false;
     }
     if (pending->carryBridge) {
         if (!Carry::CommitNativeStartBridge(*pending->carryBridge)) {
-            Close(*pending, false);
+            Close(*pending);
             skipped("carry-bridge-changed");
             return false;
         }
@@ -509,7 +483,7 @@ bool Prepare(const std::shared_ptr<Blend>& pending, const std::array<Mark, 2>& m
     } else
         pending->camera = PairStartCamera::Acquire(a.get(), b.get());
     if ((a->IsPlayerRef() || b->IsPlayerRef()) && !pending->camera) {
-        Close(*pending, false);
+        Close(*pending);
         skipped("camera-owner-unavailable");
         return false;
     }
@@ -764,12 +738,6 @@ void Observe(const RE::BSSynchronizedClipGenerator& node, const RE::hkbContext& 
             }
         }
 }
-void BeforeUpdate() {
-    auto* ui = RE::UI::GetSingleton();
-    if (!ui || ui->GameIsPaused()) return;
-    std::lock_guard lock(mutex);
-    for (auto& blend : blends) Restore(*blend);
-}
 void Update(float delta) {
     if (!std::isfinite(delta) || delta <= 0) return;
     std::lock_guard lock(mutex);
@@ -777,7 +745,6 @@ void Update(float delta) {
     for (auto it = blends.begin(); it != blends.end();) {
         auto& blend = **it;
         blend.age += delta;
-        Restore(blend);
         bool valid = blend.age <= 6;
         const char* reason = valid ? "playing" : "startup-timeout";
         for (auto& role : blend.roles) {
@@ -826,7 +793,7 @@ void Update(float delta) {
                 blend.roles[1].observation.time, weight, blend.activation->applied.load(), blend.activation->realign,
                 blend.headingRestores, blend.headingReleased, blend.pivotTurns, blend.pivotHolds, blend.pivotDrift);
             // A start that played on keeps the player's camera until its pair ends.
-            Close(blend, true, std::strcmp(why, "blend-complete") == 0);
+            Close(blend, std::strcmp(why, "blend-complete") == 0);
             it = blends.erase(it);
         };
         if (blend.activation && blend.activation->applied.load() && blend.activation->realign &&
@@ -898,26 +865,6 @@ void Update(float delta) {
                     before, own, blend.roles[0].observation.time, blend.roles[1].observation.time, blend.age);
             }
         }
-        std::array<RE::NiTransform, 2> locals;
-        for (unsigned i = 0; i < 2; ++i) {
-            const auto& role = blend.roles[i];
-            const auto& parent = role.root->parent->world;
-            const auto motion = parent * role.root->local;
-            locals[i] = PairStartBlend::Local(parent, role.captured, motion, weight);
-            if (!Valid(parent) || !Valid(motion) || !Valid(locals[i])) {
-                valid = false;
-                reason = "invalid-visual-transform";
-            }
-        }
-        if (!valid) {
-            finish(reason);
-            continue;
-        }
-        for (unsigned i = 0; i < 2; ++i) {
-            auto& role = blend.roles[i];
-            role.layer.Apply(role.root->local, locals[i]);
-            Refresh(role);
-        }
         ++it;
     }
 }
@@ -940,9 +887,9 @@ void NoteOwnTurn(RE::Actor* actor, float angle) {
             if (role.actor.get().get() == actor) role.ownTurn = PairAlignmentMath::Wrap(role.ownTurn + angle);
     }
 }
-void Reset(bool restore) {
+void Reset() {
     std::lock_guard lock(mutex);
-    for (auto& blend : blends) Close(*blend, restore);
+    for (auto& blend : blends) Close(*blend);
     blends.clear();
     for (const auto& hold : cameraHolds) PairStartCamera::Release(hold.token);
     cameraHolds.clear();

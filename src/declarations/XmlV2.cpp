@@ -1807,10 +1807,10 @@ std::string triggerName(Node st) {
     for (const unsigned char c : raw) out += std::isalnum(c) ? static_cast<char>(c) : '_';
     return out;
 }
-// <Locomotion><Tree weapon use/><Except set/><Walk speed blend/></Locomotion> (runtime/LadderSpec.h). One <Tree> per
-// weapon kind, one <Except> per set, one <Walk>. An empty <Locomotion/> is every set.
+// <Locomotion><Tree weapon use/><Except set/><Walk speed blend/><Run speed blend/><Start set blend/></Locomotion>
+// (runtime/LadderSpec.h). One <Tree> per weapon kind, one <Except> and one <Start> per set, one <Walk>, one <Run>. An empty <Locomotion/> is every set.
 LocomotionSpec Locomotion(Node locomotion, const std::string& sourceName) {
-    shape(locomotion, {}, {"Tree", "Except", "Walk", "Run"});
+    shape(locomotion, {}, {"Tree", "Except", "Walk", "Run", "Start"});
     LocomotionSpec spec;
     spec.declared = true;
     spec.sourceName = sourceName;
@@ -1850,6 +1850,20 @@ LocomotionSpec Locomotion(Node locomotion, const std::string& sourceName) {
     };
     gait("Walk", spec.walkSpeed, spec.walkBlend);
     gait("Run", spec.runSpeed, spec.runBlend);
+    for (auto s : locomotion.children("Start")) {
+        shape(s, {"set", "blend"});
+        const auto set = ParseLadderSet(required(s, "set"));
+        if (!set || !StartSet(*set))
+            fail(s, "set is one of 1HM, 2HM, 2HW, H2H, Bow, CrossBow, Magic: " + get(s, "set"));
+        auto& start = spec.starts[static_cast<std::size_t>(*set)];
+        if (start.declared) fail(s, "The same set has two <Start>: " + get(s, "set"));
+        if (!spec.Applies(*set))
+            fail(s, "This set has no tree of its own (<Tree use=\"own\">) or is left out (<Except>): " + get(s, "set"));
+        // A start file is made for one walking and one running speed.
+        if (spec.walkSpeed <= 0.0f || spec.runSpeed <= 0.0f) fail(s, "<Start> needs <Walk> and <Run>");
+        start.declared = true;
+        if (s.attribute("blend")) start.blend = static_cast<float>(numeric(s, get(s, "blend"), 2, 0));
+    }
     return spec;
 }
 // <VariableRegistry><Variable name type source/></VariableRegistry> (runtime/GraphVariables.h, 1.1.0).

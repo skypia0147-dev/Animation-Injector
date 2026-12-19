@@ -4,6 +4,7 @@
 #include "core/BlenderLayout.h"
 #include "core/NodeFactory.h"
 #include "core/PoseTrackReader.h"
+#include "core/TreeCopy.h"
 #include "core/UpperStabilize.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/GripHold.h"
@@ -191,19 +192,10 @@ Under BelowSwitches(RE::hkbNode* root) {
         return out;
     }
     for (auto* parent : parents) {
-        const std::size_t before = out.refs.size();
-        if (NodeFactory::SameVTable(parent, RE::VTABLE_hkbManualSelectorGenerator)) {
-            auto& list = reinterpret_cast<ManualSelectorLayout*>(parent)->generators;
-            for (int i = 0; i < list._size; ++i)
-                if (list._data[i] == out.target) out.refs.emplace_back(parent, &list._data[i]);
-        } else if (NodeFactory::SameVTable(parent, RE::VTABLE_BSBoneSwitchGenerator) ||
-                   NodeFactory::SameVTable(parent, RE::VTABLE_BSOffsetAnimationGenerator)) {
-            // Both: hkbGenerator 0x48 | 8 bytes | pDefaultGenerator 0x50, Bethesda generators' members starting at 0x50
-            // (Havok::StateTaggingLayout). The live graph: RootBehaviorGraph is that default; anything else refuses.
-            auto** ref = reinterpret_cast<RE::hkbGenerator**>(reinterpret_cast<std::uintptr_t>(parent) + 0x50);
-            if (*ref == out.target) out.refs.emplace_back(parent, ref);
-        }
-        if (out.refs.size() == before) {
+        // The live graph: manual selectors and the bone switches' default; another parent refuses.
+        const auto slots = TreeCopy::SlotsHolding(parent, reinterpret_cast<const RE::hkbNode*>(out.target));
+        for (auto** slot : slots) out.refs.emplace_back(parent, slot);
+        if (slots.empty()) {
             out.why =
                 fmt::format("its parent '{}' holds it where the layers cannot repoint", NodeFactory::NodeName(parent));
             out.refs.clear();

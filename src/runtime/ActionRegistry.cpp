@@ -771,7 +771,6 @@ struct
         if (const auto previous = MainThread::Confirm())
             logger::info(
                 "[ThreadAffinity] runner updates run on thread {} (captured {})", MainThread::CurrentId(), previous);
-        NativePairAlignment::BeforeUpdate();
         Carry::BeforeUpdate();
         auto* inputUI = RE::UI::GetSingleton();
         ExitBlendHooks::SetMoveInput(a_player && a_player->Is3DLoaded() && !a_player->IsDead() &&
@@ -1186,7 +1185,7 @@ void BeforeGameLoad() {
     ExitBlendHooks::Reset();
     Qte::ResetOnLoad();
     GetUpHandoff::ResetOnLoad();
-    NativePairAlignment::Reset(true);
+    NativePairAlignment::Reset();
     Carry::BeforeGameLoad();
     PairRootRuntime::Reset();
     NativePairEnd::Reset();
@@ -1202,7 +1201,7 @@ void BeforeGameLoad() {
 
 void OnGameLoad() {
     ViewGuard::OnGameLoad();
-    NativePairAlignment::Reset(false);
+    NativePairAlignment::Reset();
     Carry::OnGameLoad();
     ExitBlendHooks::Reset();
     InputSink::Get()->Reset();

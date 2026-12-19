@@ -62,6 +62,7 @@ const std::vector<std::string>& Files();
 struct Built {
     std::vector<RE::hkbNode*> directionBlenders;  // the eight <prefix>_<Direction>Blend, for the ladder pass
     RE::hkbNode* direction = nullptr;             // <prefix>_Direction_Blend
+    RE::hkbNode* tag = nullptr;                   // the iState generator that plays it (Build)
     int nodes = 0;                                // generators made (node id budget)
     int ownFiles = 0;                             // clips that play an own file
     int fallbackFiles = 0;                        // clips that play the source file (no own file, or no index)

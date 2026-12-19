@@ -758,7 +758,7 @@ Key names are physical keys, whatever the keyboard input language.
 </AnimationSet>
 ```
 
-- `<Locomotion/>` alone applies to every weapon state. Only `<Walk>` and `<Run>` take numbers.
+- `<Locomotion/>` alone applies to every weapon state. Only `<Walk>`, `<Run>` and `<Start>` take numbers.
 - Holding the direction on a stop: in vanilla the direction value changes while stopping, so the stop blend sweeps through other directions' animations. With a `<Locomotion>`, a stop keeps the direction it was moving in.
 - A cross blend on a turn to the opposite way (see "Turning to the opposite way" below).
 - Turning while walking: the engine changes the direction value in about 0.08 s even when walking, so the direction blend seems to cut from one direction to the next. With a `<Locomotion>`, at walking speeds (60 to 200 units per second) the direction blend follows the direction value with a 0.15 s time constant (a 45 degree turn is nearly done in 0.45 s). Running, starting, stopping and opposite turns are unchanged.
@@ -811,6 +811,42 @@ Vanilla mixes some of the run into a walk and some of the walk into a run. The f
   - Leave it out of `RunStrafe` files (that slot does not play alone).
 - The playback rate of the animation stays the same when an effect or weight changes the movement speed.
 - In a weapon state left out with `<Except>`, a file with the annotation mixes as in vanilla too.
+
+### Start files (`<Start>`)
+
+When an actor begins to move, vanilla blends from the standing pose straight into the walk or run cycle. The body already moves during that blend while the feet do not step yet, so they slide. `<Start>` plays a start file for the direction once before the cycle, for the player and NPCs.
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<AnimationSet version="6" id="MoveStart">
+  <Locomotion>
+    <Walk speed="120" blend="0.3"/>
+    <Run speed="320" blend="0.3"/>
+    <Start set="2HM" blend="0.1"/>
+  </Locomotion>
+</AnimationSet>
+```
+
+- `set` (required): `1HM`, `2HM`, `2HW`, `H2H`, `Bow`, `CrossBow` or `Magic`, one line per set. It covers moving with the weapon drawn (moving with it sheathed and sneaking stay vanilla's).
+- `blend` (0 to 2 seconds, 0.1 by default): how long the standing pose blends into the start file.
+- `<Walk>` and `<Run>` are both needed. `2HW` and `H2H` need their `<Tree … use="own"/>`, and a set left out with `<Except>` can not have one.
+- **Files**: the cycle file's name with `Start` after `Walk` or `Run`. `Animations\2HM_WalkLeft.hkx` gives `Animations\2HM_WalkStartLeft.hkx`, `Animations\2HM_RunLeft.hkx` gives `Animations\2HM_RunStartLeft.hkx`. Eight directions of walking and eight of running make 16 files a set. Magic's begin with `Mag_`, the crossbow's with `DLC01\CrossBow_`.
+  - A set needs all 16. With one missing, the log warns once and the set moves without start files.
+  - A moveset's own files replace them through OAR under the same names.
+- **Annotation**: the cycle file a start leads to carries the annotation `AI_WalkStart` (walk) or `AI_RunStart` (run) at 0 seconds. A cycle file without it plays as before with no start, so a moveset without start files moves as it did.
+- **Making a start file**
+  1. The first frame is the standing pose, the last frame the cycle file's first frame.
+  2. The eight walks have the same length and step with the same foot first, and so do the eight runs. When the direction changes during a start, the new direction's file goes on from the same time.
+  3. The engine moves the character, so fit the feet to its distance (game units).
+
+     | After the start | 0.1 s | 0.2 s | 0.3 s | 0.5 s |
+     |---|---|---|---|---|
+     | Walk 120 | 8 | 20 | 32 | 56 |
+     | Run 320 (307 in fact, with equipment weight) | 8 | 28 | 58 | 119 |
+
+  4. Give it `FootLeft` and `FootRight` annotations like the cycle file.
+- When an attack or a jump ends while the actor is moving, the cycle goes on without a start file.
+- At a speed between walking and running (a controller stick, NPCs) the nearer gait's start file plays.
 
 ### Turning to the opposite way
 

@@ -13,6 +13,7 @@
 //     <Except set="Sneak"/>
 //     <Walk speed="120" blend="0.3"/>
 //     <Run speed="320" blend="0.3"/>
+//     <Start set="2HM" blend="0.1"/>
 //   </Locomotion>
 //
 // <Tree> gives a weapon kind that moves with another kind's locomotion in vanilla a tree of its own
@@ -24,6 +25,9 @@
 // the game's movement types (core/GaitSplit.h) and plays a walk made at that speed, a file with the AI_WalkSplit
 // annotation, alone: no run mixed in, at its own speed. <Run> (12-19, user decision: every direction at 320) is the
 // same for running, with AI_RunSplit. Every other file keeps vanilla's walk / run mix.
+// <Start> (12-19, user decision: a start file for every direction, walk and run): a set's locomotion begins from a
+// stand with <set>_WalkStart<Direction>.hkx or <set>_RunStart<Direction>.hkx, then its cycle. Only a cycle file with
+// the AI_WalkStart / AI_RunStart annotation has one before it (core/LocomotionStart.h).
 // Header only: the parser and the loader use it, and every test target that builds them gets it without a source.
 namespace AnimationInjector {
 
@@ -136,6 +140,19 @@ struct TreeSpec {
 
 inline constexpr std::size_t kLadderSetCount = 16;
 
+// <Start set blend>: the sets whose weapon is out and which play one tree under an iState generator of their own.
+inline constexpr std::array<LadderSet, 7> kStartSets{LadderSet::k1HM, LadderSet::k2HM, LadderSet::k2HW, LadderSet::kH2H,
+    LadderSet::kBow, LadderSet::kCrossBow, LadderSet::kMagic};
+inline bool StartSet(LadderSet set) {
+    for (const auto s : kStartSets)
+        if (s == set) return true;
+    return false;
+}
+struct StartSpec {
+    bool declared = false;
+    float blend = 0.1f;  // seconds from the standing pose into the start file
+};
+
 // Everything a <Locomotion> declares: the sets it leaves vanilla and its trees.
 struct LocomotionSpec {
     bool declared = false;                       // a <Locomotion> was read
@@ -146,7 +163,8 @@ struct LocomotionSpec {
     float walkBlend = 0.3f;  // seconds into the walk alone (12-18 user: 0.3 whatever the speed does)
     float runSpeed = 0.0f;
     float runBlend = 0.3f;
-    std::string sourceName;  // the file that declared it
+    std::array<StartSpec, kLadderSetCount> starts;  // by LadderSet: <Start set>
+    std::string sourceName;                         // the file that declared it
     // The set's direction blends hold their direction. The sets of a weapon's own tree exist only with that tree.
     bool Applies(LadderSet set) const {
         if (!declared || except[static_cast<std::size_t>(set)]) return false;
@@ -165,6 +183,11 @@ struct LocomotionSpec {
     bool AnyOwnTree() const {
         for (const auto& tree : trees)
             if (tree.use == TreeUse::kOwn) return true;
+        return false;
+    }
+    bool AnyStart() const {
+        for (const auto& start : starts)
+            if (start.declared) return true;
         return false;
     }
     bool Empty() const { return !declared; }

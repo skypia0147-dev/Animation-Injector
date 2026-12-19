@@ -55,6 +55,9 @@ bool RebindLadderSpeed(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder);
 // Graph pass, after RebindLadderSpeed: the ladder reads `variable` (a float added once) instead of
 // kLadderSpeedVariable (core/GaitSplit.h). False (one warning) when its binding is not kLadderSpeedVariable.
 bool RebindLadderAxis(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder, const char* variable);
+// Graph pass: a copy of a ladder (its blendParameter still reads SpeedSampled) reads `variable` instead, a float added
+// once with that initial value (core/LocomotionStart.h). False (one warning) when the binding is not the expected one.
+bool BindParameter(RE::hkbBehaviorGraph* graph, RE::hkbNode* blender, const char* variable, float initial);
 // Graph pass: a speed ladder's clips, by name. The player stopping (no movement key, LadderHold at work) steps them
 // by the falling Speed, 0 standing (12-04 user report after a lower action: the arms swung on as the legs stopped;
 // 12-07 any stop), the way 1.1.5 played them at Speed / their file's speed.

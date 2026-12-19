@@ -1,6 +1,7 @@
 #pragma once
 #include "PCH.h"
 #include "runtime/GaitShare.h"
+#include "runtime/StartShare.h"
 
 // <Locomotion><Walk speed blend/><Run speed blend/> (runtime/LadderSpec.h): walking and running apart. 12-18 user
 // decision for the walk, 12-19 for the run ("make them all 320").
@@ -24,6 +25,8 @@
 // weigh 39..59 and 285..354 by direction, so one axis can not put every direction on its slot.
 namespace AnimationInjector::GaitSplit {
 
+enum Kind : std::uint8_t { kWalk, kRun, kKinds };
+
 inline constexpr const char* kWalkAnnotation = "AI_WalkSplit";
 inline constexpr const char* kRunAnnotation = "AI_RunSplit";
 
@@ -37,10 +40,21 @@ struct Gait {
 // types' change on the main thread (once a game session: the forms keep it).
 void Prepare(const Gait& walk, const Gait& run);
 
+// A direction ladder's walk and run: its 1x clip named *Walk* and its 1x clip named *Run* that is no strafe run, with the
+// slots' weights; null and 0 without one.
+struct Slots {
+    std::array<const RE::hkbClipGenerator*, kKinds> clip{};
+    std::array<float, kKinds> weight{};
+};
+Slots SlotsOf(const RE::hkbNode* ladder);
+// Whether a track of the file has the annotation (ignoring case).
+bool Annotated(const RE::hkaAnimation* animation, const char* annotation);
+
 // Graph pass: a direction ladder whose axis is LocomotionDrive::kLadderSpeedVariable reads its slots' variable instead,
-// and its walk and run clips are noted. False when it has neither slot (a 1x clip named *Walk*, a 1x clip named *Run*
-// that is no strafe run) or the binding is not as expected; it then keeps the ladder axis.
-bool BindLadder(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder);
+// and its walk and run clips are noted. `start`: the ladder is of a set with start files, and its slots can be shown for
+// reading (Write). False when it has neither slot (SlotsOf) or the binding is not as expected; it then keeps the ladder
+// axis.
+bool BindLadder(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder, bool start);
 
 // Clip hooks (core/ClipHooks.cpp): which of the actor's active walk and run clips play a file with the annotation
 // (another ladder's plain walk may be active beside it). A clip whose file is not bound yet at its start is read at its
@@ -55,16 +69,23 @@ struct Moving {
     bool kept = false, standing = false, letGo = false;  // LadderHold's
     bool partial = false;                                // the player's stick part of the way
     float speed = 0.0f;                                  // the graph's Speed
+    float startRun = -1.0f;                // a start file plays alone (core/LocomotionStart.h): its run share
+    std::array<bool, kKinds> startMade{};  // then: the files of the cycle it leads to are made for the split
 };
 struct Share {
     GaitShare value;
     bool changed = false;
 };
 Share Step(RE::Actor* actor, float seconds, const Moving& now);
+// How much the actor runs by now: 0 walks, 1 runs or sprints (GaitShare::Frame::run).
+float RunOf(RE::Actor* actor, const Moving& now);
+// The declared blend into the gait `run` is.
+float BlendInto(float run);
 
 // LocomotionDrive's step, for each graph that has the ladder axis: the ladders' variables from `axis` (the ladder axis
-// it wrote) and the share. Writes only when `force` (the axis changed) or the share did.
-void Write(RE::BShkbAnimationGraph* graph, float axis, const Share& share, bool force);
+// it wrote) and the share; the ladders of a set with start files show the slot `read` names instead. Writes only when
+// `force` (the axis or `read` changed) or the share did.
+void Write(RE::BShkbAnimationGraph* graph, float axis, const Share& share, StartShare::Read read, bool force);
 
 bool Any();
 // kPostLoadGame / kNewGame (LocomotionDrive::ResetOnLoad).

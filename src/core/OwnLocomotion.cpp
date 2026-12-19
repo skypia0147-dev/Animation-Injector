@@ -4,6 +4,7 @@
 #include "core/HavokLayout.h"
 #include "core/LocomotionDrive.h"
 #include "core/NodeFactory.h"
+#include "core/TreeCopy.h"
 #include "core/VanillaLadders.h"
 #include "runtime/ActionRegistry.h"
 
@@ -16,13 +17,7 @@ using Havok::BlenderGeneratorChildLayout;
 using Havok::BlenderGeneratorLayout;
 using Havok::NodeNamed;
 using Havok::StateTaggingLayout;
-
-// BSCyclicBlendTransitionGenerator (CommonLib: state @A8, so 0xB0). The vanilla files serialize pBlenderGenerator
-// (0x50), EventToFreezeBlendValue and EventToCrossBlend (id + payload, 0x58..0x77), fBlendParameter, fTransitionDuration
-// and eBlendCurve (to 0x84); from 0x88 on it is per-instance state (transition blender, transition effect, mode).
-constexpr std::size_t kCyclicSize = 0xB0;
-constexpr std::size_t kCyclicSerializedEnd = 0x88;
-constexpr const char* kCyclicSuffix = "BSCyclicBlendTransitionGenerator";
+using namespace TreeCopy;
 
 // The two prefixes of a weapon kind, with their underscore: "2HM_" -> "2HW_", "1HM_" -> "H2H_".
 struct Prefixes {
@@ -48,113 +43,6 @@ struct Prefixes {
     }
 };
 
-bool EndsWith(const char* text, const char* suffix) {
-    const std::size_t n = text ? std::strlen(text) : 0, m = std::strlen(suffix);
-    return n >= m && _stricmp(text + n - m, suffix) == 0;
-}
-bool Contains(const char* text, const std::string& part) {
-    if (!text) return false;
-    std::string lower(text), find(part);
-    for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    for (auto& c : find) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return lower.find(find) != std::string::npos;
-}
-
-// Through the game's file system (loose files, archives, MO2's virtual folder). Clip animation names are relative to
-// the character project's folder.
-bool FileExists(const std::string& animation) {
-    RE::BSResourceNiBinaryStream stream("meshes\\actors\\character\\" + animation);
-    return stream.good();
-}
-
-void CopyNodeBase(RE::hkbNode* node, const char* name) {
-    std::memset(&node->name, 0, sizeof(node->name));
-    NodeFactory::MakeString(node->name, name);
-    NodeFactory::EmptyArray(node->cachedBindables);
-    node->areBindablesCached = false;
-    if (auto* set = node->variableBindingSet.get()) NodeFactory::AddRef(set);  // shared with the source node
-}
-
-BlenderGeneratorChildLayout* CopyChild(const BlenderGeneratorChildLayout* like, RE::hkbGenerator* generator) {
-    auto* c = static_cast<BlenderGeneratorChildLayout*>(NodeFactory::AllocZero(sizeof(BlenderGeneratorChildLayout)));
-    std::memcpy(c, like, sizeof(BlenderGeneratorChildLayout));
-    NodeFactory::InitRefObj(c, RE::VTABLE_hkbBlenderGeneratorChild);
-    auto* bindable = reinterpret_cast<RE::hkbBindable*>(c);
-    NodeFactory::EmptyArray(bindable->cachedBindables);
-    bindable->areBindablesCached = false;
-    if (auto* set = bindable->variableBindingSet.get()) NodeFactory::AddRef(set);
-    if (c->boneWeights) NodeFactory::AddRef(c->boneWeights);
-    c->generator = generator;
-    NodeFactory::AddRef(generator);
-    return c;
-}
-
-BlenderGeneratorLayout* CopyBlender(
-    const BlenderGeneratorLayout* src, const std::string& name, const std::vector<BlenderGeneratorChildLayout*>& kids) {
-    auto* b = static_cast<BlenderGeneratorLayout*>(NodeFactory::AllocZero(sizeof(BlenderGeneratorLayout)));
-    std::memcpy(b, src, sizeof(BlenderGeneratorLayout));
-    NodeFactory::InitRefObj(b, RE::VTABLE_hkbBlenderGenerator);
-    CopyNodeBase(reinterpret_cast<RE::hkbNode*>(b), name.c_str());
-    auto* data = static_cast<BlenderGeneratorChildLayout**>(
-        NodeFactory::AllocZero(kids.size() * sizeof(BlenderGeneratorChildLayout*)));
-    std::copy(kids.begin(), kids.end(), data);
-    NodeFactory::OwnArray(b->children, data, static_cast<std::int32_t>(kids.size()));
-    NodeFactory::NoteCreatedNode();
-    return b;
-}
-
-// The source tree, checked. Empty string: usable.
-struct Source {
-    RE::hkbNode* cyclic = nullptr;
-    BlenderGeneratorLayout* direction = nullptr;
-    std::vector<BlenderGeneratorLayout*> blenders;  // direction's children, in its order
-    std::size_t clips = 0;
-};
-bool Templated(const BlenderGeneratorLayout* b) {
-    return b->children._size >= 1 && b->children._size <= 32 && b->children._data && !b->childrenInternalStates._size &&
-           !b->sortedChildren._size;
-}
-// `cyclic`: what the source kind's locomotion plays (its iState generator's generator, its block selector entry):
-// "2HM_BSCyclicBlendTransitionGenerator", "H2H_1HM_BSCyclicBlendTransitionGenerator" (the one-handed tree's name in
-// Melee_Locomotion_Behavior), "1HM_BSCyclicBlendTransitionGenerator" (BlockBehavior).
-std::string Check(const Prefixes& p, RE::hkbNode* cyclic, Source& s) {
-    s.cyclic = cyclic;
-    const char* cyclicName = NodeNamed(s.cyclic, nullptr) ? NodeFactory::NodeName(s.cyclic) : nullptr;
-    if (!cyclicName || !NodeFactory::SameVTable(s.cyclic, RE::VTABLE_BSCyclicBlendTransitionGenerator) ||
-        !EndsWith(cyclicName, kCyclicSuffix) || !Contains(cyclicName, p.from))
-        return fmt::format(
-            "the {}locomotion is not a {}…{} ('{}')", p.from, p.from, kCyclicSuffix, cyclicName ? cyclicName : "?");
-    auto* direction = reinterpret_cast<RE::BSCyclicBlendTransitionGenerator*>(s.cyclic)->generator;
-    const char* directionName = NodeNamed(direction, nullptr) ? NodeFactory::NodeName(direction) : nullptr;
-    if (!directionName || !NodeFactory::SameVTable(direction, RE::VTABLE_hkbBlenderGenerator) ||
-        !Contains(directionName, p.from) || !EndsWith(directionName, "Direction_Blend"))
-        return fmt::format("{} does not lead to the {}Direction_Blend blender ('{}')", cyclicName, p.from,
-            directionName ? directionName : "?");
-    s.direction = reinterpret_cast<BlenderGeneratorLayout*>(direction);
-    if (!Templated(s.direction) || s.direction->children._size != 8)
-        return fmt::format("{} has {} children or per-instance data", directionName, s.direction->children._size);
-    for (int i = 0; i < 8; ++i) {
-        const auto* child = s.direction->children._data[i];
-        if (!child || !NodeFactory::SameVTable(child, RE::VTABLE_hkbBlenderGeneratorChild) ||
-            !NodeFactory::SameVTable(child->generator, RE::VTABLE_hkbBlenderGenerator))
-            return fmt::format("{} child {} is not a blender", directionName, i);
-        auto* b = reinterpret_cast<BlenderGeneratorLayout*>(child->generator);
-        const char* name = NodeFactory::NodeName(b);
-        if (p.Renamed(name).empty() || !Templated(b))
-            return fmt::format(
-                "{} child {} ('{}') is not a {}direction ladder template", directionName, i, name, p.from);
-        for (int k = 0; k < b->children._size; ++k) {
-            const auto* c = b->children._data[k];
-            if (!c || !NodeFactory::SameVTable(c, RE::VTABLE_hkbBlenderGeneratorChild) ||
-                !NodeFactory::SameVTable(c->generator, RE::VTABLE_hkbClipGenerator) ||
-                p.Renamed(NodeFactory::NodeName(c->generator)).empty())
-                return fmt::format("{} slot {} is not a {}clip", name, k, p.from);
-        }
-        s.blenders.push_back(b);
-        s.clips += static_cast<std::size_t>(b->children._size);
-    }
-    return {};
-}
 }  // namespace
 
 const std::vector<std::string>& Files() {
@@ -277,14 +165,7 @@ RE::hkbNode* CopyTree(const Prefixes& p, RE::hkbCharacter* character, const Sour
     auto* direction = CopyBlender(source.direction, p.to + "Direction_Blend", directionKids);
     ++out.nodes;
     out.direction = reinterpret_cast<RE::hkbNode*>(direction);
-    auto* cyclic = static_cast<RE::hkbNode*>(NodeFactory::AllocZero(kCyclicSize));
-    std::memcpy(cyclic, source.cyclic, kCyclicSerializedEnd);
-    NodeFactory::InitRefObj(cyclic, RE::VTABLE_BSCyclicBlendTransitionGenerator);
-    CopyNodeBase(cyclic, (p.to + kCyclicSuffix).c_str());
-    reinterpret_cast<RE::BSCyclicBlendTransitionGenerator*>(cyclic)->generator =
-        reinterpret_cast<RE::hkbGenerator*>(direction);
-    NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(direction));
-    NodeFactory::NoteCreatedNode();
+    auto* cyclic = CopyCyclic(source.cyclic, p.to + kCyclicSuffix, direction);
     ++out.nodes;
     clipCount = clipCopies.size();
     return cyclic;
@@ -316,7 +197,7 @@ Built Build2HW(const Prefixes& p, RE::hkbCharacter* character, const Found& foun
         reason = fmt::format(
             "the iState generators are not as expected (iState {}/{})", hw->iStateToSetAs, hm->iStateToSetAs);
     else
-        reason = Check(p, hm->pDefaultGenerator, source);
+        reason = Check(p.from, hm->pDefaultGenerator, source);
     if (!reason.empty()) {
         logger::warn("[Tree] 2HW use=\"own\": {}; axes move as before", reason);
         return out;
@@ -332,6 +213,7 @@ Built Build2HW(const Prefixes& p, RE::hkbCharacter* character, const Found& foun
     auto* direction = out.direction;
 
     // Hook up: 2HW locomotion, then the upper body of 2HW sneaking.
+    out.tag = found.tag2HW;
     const std::string before = NodeFactory::NodeName(hw->pDefaultGenerator);
     hw->pDefaultGenerator = reinterpret_cast<RE::hkbGenerator*>(cyclic);
     NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(cyclic));
@@ -396,7 +278,7 @@ Built BuildH2H(const Prefixes& p, RE::hkbCharacter* character, const Found& foun
     Source source;
     if (reason.empty() && (tag->iStateToSetAs != 6 || !NodeNamed(tag->pDefaultGenerator, nullptr)))
         reason = fmt::format("1HM_iStateGen is not as expected (iState {})", tag->iStateToSetAs);
-    if (reason.empty()) reason = Check(p, tag->pDefaultGenerator, source);
+    if (reason.empty()) reason = Check(p.from, tag->pDefaultGenerator, source);
     if (!reason.empty()) {
         logger::warn("[Tree] H2H use=\"own\": {}; unarmed moves as before", reason);
         return out;
@@ -421,6 +303,7 @@ Built BuildH2H(const Prefixes& p, RE::hkbCharacter* character, const Found& foun
     NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(cyclic));
     NodeFactory::NoteCreatedNode();
     ++out.nodes;
+    out.tag = copy;
     state->generator = reinterpret_cast<RE::hkbGenerator*>(copy);
     NodeFactory::AddRef(reinterpret_cast<RE::hkReferencedObject*>(copy));
     logger::info("[Tree] H2H use=\"own\": state {} '{}' of Melee_Direction_Behavior 1HM_iStateGen -> H2H_iStateGen -> "
@@ -462,7 +345,7 @@ Built BuildBlock(TreeWeapon weapon, RE::hkbCharacter* character, RE::hkbNode* se
         reason = fmt::format("Shd_Locomotion_MSG is not as expected ({} entries, entry {} {})", g._size, own,
             g._size > last ? NodeFactory::NodeName(g._data[own]) : "-");
     else
-        reason = Check(p, g._data[shared], source);
+        reason = Check(p.from, g._data[shared], source);
     if (!reason.empty()) {
         logger::warn("[Tree] {} use=\"own\" (block): {}; it blocks with the {} legs", kind.xml, reason, p.From());
         return out;

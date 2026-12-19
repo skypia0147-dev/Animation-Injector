@@ -4,6 +4,8 @@
 #include "core/BlenderLayout.h"
 #include "core/NodeFactory.h"
 #include "core/OwnLocomotion.h"
+#include "core/LocomotionStart.h"
+#include "core/TreeCopy.h"
 #include "core/GaitSplit.h"
 #include "core/VanillaLadders.h"
 #include "runtime/ActionRegistry.h"
@@ -11,6 +13,7 @@
 #include "core/NodeChildren.h"
 #include "runtime/TextUtil.h"
 
+#include <array>
 #include <atomic>
 #include <unordered_map>
 #include <unordered_set>
@@ -141,9 +144,14 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
                 logger::debug("[Locomotion] {} / {}: left vanilla — not a walk/run speed ladder", graphName, name);
             }
         };
+        const bool startMagic = locomotion.starts[static_cast<std::size_t>(LadderSet::kMagic)].declared &&
+                                _stricmp(graphName, "MagicBehavior") == 0;
         OwnLocomotion::Found tree;  // the nodes the weapons' trees hang from (<Tree>)
         RE::hkbNode* sneakSelector = nullptr;
-        RE::hkbNode* blockSelector = nullptr;  // BlockBehavior's Shd_Locomotion_MSG (use="own")
+        RE::hkbNode* blockSelector = nullptr;                   // BlockBehavior's Shd_Locomotion_MSG (use="own")
+        std::array<RE::hkbNode*, kLadderSetCount> startTags{};  // <set>_iStateGen of the sets with <Start>
+        RE::hkbNode* magic = nullptr;  // MagicBehavior's readied locomotion and who holds it (<Start>)
+        std::vector<RE::hkbNode*> magicParents;
         std::unordered_set<RE::hkbNode*> seen;
         std::vector<RE::hkbNode*> stack{root};
         while (!stack.empty()) {
@@ -153,6 +161,10 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
             if (NodeFactory::SameVTable(node, RE::VTABLE_hkbBlenderGenerator)) note(node);
             if (block && anyOwn && _stricmp(NodeFactory::NodeName(node), "Shd_Locomotion_MSG") == 0)
                 blockSelector = node;
+            if (locomotion.AnyStart() && NodeFactory::SameVTable(node, RE::VTABLE_BSiStateTaggingGenerator))
+                for (const auto set : kStartSets)
+                    if (Lower(NodeFactory::NodeName(node)) == Lower(std::string(LadderSetName(set)) + "_iStateGen"))
+                        startTags[static_cast<std::size_t>(set)] = node;
             if (locomotion.AnyTree() && !block) {
                 const char* n = NodeFactory::NodeName(node);
                 if (_stricmp(n, "2HW_iStateGen") == 0)
@@ -178,6 +190,15 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
             if (NodeFactory::SameVTable(node, RE::VTABLE_hkbBehaviorReferenceGenerator)) continue;
             const int count = NodeChildren::List(node, buffer);
             for (int i = count - 1; i >= 0; --i) stack.push_back(buffer[i].node);
+            if (!startMagic) continue;
+            for (int i = 0; i < count; ++i) {
+                auto* child = buffer[i].node;
+                if (!child || !NodeFactory::SameVTable(child, RE::VTABLE_BSCyclicBlendTransitionGenerator) ||
+                    _stricmp(NodeFactory::NodeName(child), TreeCopy::kMagicCyclic) != 0)
+                    continue;
+                magic = child;
+                if (magicParents.empty() || magicParents.back() != node) magicParents.push_back(node);
+            }
         }
         // <Tree>: each weapon's own tree is made from its source kind's; its direction blenders hold their direction
         // like the ones the walk found.
@@ -195,10 +216,34 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
                     const auto built = OwnLocomotion::Build(weapon, character, tree, copies, fits);
                     if (weapon == TreeWeapon::kH2H) unarmedTree = !built.directionBlenders.empty();
                     take(built);
+                    startTags[static_cast<std::size_t>(TreeKindOf(weapon).set)] = built.tag;
                 }
             }
             treesDone = true;
         }
+        // <Start>: over the trees as they now are.
+        std::unordered_set<RE::hkbNode*> startLadders;
+        const auto begin = [&](const LocomotionStart::Built& built) {
+            summary.nodes += built.nodes;
+            startLadders.insert(built.ladders.begin(), built.ladders.end());
+        };
+        if (locomotion.AnyStart() && _stricmp(graphName, "Melee_Locomotion_Behavior") == 0)
+            for (const auto set : kStartSets) {
+                if (!locomotion.starts[static_cast<std::size_t>(set)].declared || set == LadderSet::kMagic) continue;
+                auto* tag = startTags[static_cast<std::size_t>(set)];
+                auto* cyclic =
+                    tag ? reinterpret_cast<RE::hkbNode*>(reinterpret_cast<StateTaggingLayout*>(tag)->pDefaultGenerator)
+                        : nullptr;
+                std::vector<RE::hkbNode*> parents;
+                if (tag) parents.push_back(tag);
+                // Axes that move with the greatsword's tree (use="2HM") start with it too.
+                if (set == LadderSet::k2HM && cyclic && tree.tag2HW && tree.tag2HW != tag &&
+                    !TreeCopy::SlotsHolding(tree.tag2HW, cyclic).empty())
+                    parents.push_back(tree.tag2HW);
+                begin(LocomotionStart::Build(set, graph, character, cyclic, parents, copies, fits));
+            }
+        if (startMagic && magic)  // the first person's graph of that name has none
+            begin(LocomotionStart::Build(LadderSet::kMagic, graph, character, magic, magicParents, copies, fits));
         if (block)
             for (std::size_t w = 0; w < kTreeKinds.size(); ++w)
                 if (const auto weapon = static_cast<TreeWeapon>(w); locomotion.Use(weapon) == TreeUse::kOwn)
@@ -211,7 +256,7 @@ Summary Apply(RE::hkbBehaviorGraph* master, const RE::BSScrapArray<RE::hkbBehavi
             if (LocomotionDrive::RebindLadderSpeed(graph, node)) {
                 ++axes;
                 LocomotionDrive::NoteLadderClips(node);
-                if (split && GaitSplit::BindLadder(graph, node)) ++summary.gaits;
+                if (split && GaitSplit::BindLadder(graph, node, startLadders.contains(node))) ++summary.gaits;
             }
         summary.ladders += axes;
         // The direction blends over these blenders read the held direction (LocomotionDrive::kDirectionVariable).

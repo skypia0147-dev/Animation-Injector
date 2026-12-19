@@ -19,13 +19,13 @@
 namespace AnimationInjector::GaitSplit {
 namespace {
 
-enum Kind : std::uint8_t { kWalk, kRun, kKinds };
 constexpr std::array<const char*, kKinds> kAnnotations{kWalkAnnotation, kRunAnnotation};
 constexpr std::array<const char*, kKinds> kNames{"walk", "run"};
 
 struct Variable {
     RE::BSFixedString name;
     std::array<float, kKinds> weight{};  // of its walk and run slots, 0 when the ladder has none
+    bool start = false;                  // BindLadder's
 };
 using Variables = std::vector<Variable>;
 
@@ -44,6 +44,7 @@ std::mutex g_graphLock;
 struct Slot {
     std::string variable;
     std::array<float, kKinds> weight{};
+    bool start = false;
 };
 std::vector<Slot> g_variableList;
 ClipNames g_clipNames;
@@ -158,13 +159,6 @@ const RE::hkaAnimation* AnimationOf(const RE::hkbClipGenerator* clip) {
     return control && control->binding ? control->binding->animation.get() : nullptr;
 }
 
-bool Annotated(const RE::hkaAnimation* animation, const char* annotation) {
-    for (const auto& track : animation->annotationTracks)
-        for (const auto& note : track.annotations)
-            if (const char* text = note.text.c_str(); text && _stricmp(text, annotation) == 0) return true;
-    return false;
-}
-
 // g_actorLock held.
 void Forget(const RE::hkbClipGenerator* clip) {
     const auto it = g_active.find(clip);
@@ -215,6 +209,13 @@ Kind ClipKind(const RE::hkbClipGenerator* clip) {
 
 }  // namespace
 
+bool Annotated(const RE::hkaAnimation* animation, const char* annotation) {
+    for (const auto& track : animation->annotationTracks)
+        for (const auto& note : track.annotations)
+            if (const char* text = note.text.c_str(); text && _stricmp(text, annotation) == 0) return true;
+    return false;
+}
+
 void Prepare(const Gait& walk, const Gait& run) {
     if (walk.speed <= 0.0f && run.speed <= 0.0f) return;
     g_blend[kWalk].store(walk.speed > 0.0f ? walk.blend : run.blend);
@@ -227,11 +228,11 @@ void Prepare(const Gait& walk, const Gait& run) {
     });
 }
 
-bool BindLadder(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder) {
-    if (!graph || !ladder || !NodeFactory::SameVTable(ladder, RE::VTABLE_hkbBlenderGenerator)) return false;
+Slots SlotsOf(const RE::hkbNode* ladder) {
+    Slots out;
+    auto& [clips, weight] = out;
+    if (!ladder || !NodeFactory::SameVTable(ladder, RE::VTABLE_hkbBlenderGenerator)) return out;
     const auto* blender = reinterpret_cast<const Havok::BlenderGeneratorLayout*>(ladder);
-    std::array<const RE::hkbClipGenerator*, kKinds> clips{};
-    std::array<float, kKinds> weight{};
     for (int i = 0; i < blender->children._size; ++i) {
         const auto* child = blender->children._data[i];
         auto* generator = child ? reinterpret_cast<RE::hkbNode*>(child->generator) : nullptr;
@@ -247,9 +248,15 @@ bool BindLadder(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder) {
             weight[kind] = child->weight;
         }
     }
+    return out;
+}
+
+bool BindLadder(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder, bool start) {
+    if (!graph) return false;
+    const auto [clips, weight] = SlotsOf(ladder);
     if (weight[kWalk] <= 0.0f && weight[kRun] <= 0.0f) return false;
-    const std::string variable =
-        fmt::format("AI_LadderGait{}_{}", std::lround(weight[kWalk] * 100.0f), std::lround(weight[kRun] * 100.0f));
+    const std::string variable = fmt::format("AI_LadderGait{}_{}{}", std::lround(weight[kWalk] * 100.0f),
+        std::lround(weight[kRun] * 100.0f), start ? "S" : "");
     if (!LocomotionDrive::RebindLadderAxis(graph, ladder, variable.c_str())) return false;
     std::scoped_lock guard(g_graphLock);
     bool added = false;
@@ -258,10 +265,10 @@ bool BindLadder(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder) {
     if (added) g_clips.store(std::make_shared<const ClipNames>(g_clipNames));
     if (std::none_of(
             g_variableList.begin(), g_variableList.end(), [&](const auto& v) { return v.variable == variable; })) {
-        g_variableList.push_back({variable, weight});
+        g_variableList.push_back({variable, weight, start});
         auto list = std::make_shared<Variables>();
         for (const auto& slot : g_variableList)
-            list->push_back({RE::BSFixedString(slot.variable.c_str()), slot.weight});
+            list->push_back({RE::BSFixedString(slot.variable.c_str()), slot.weight, slot.start});
         g_variables.store(std::move(list));
     }
     logger::debug("[GaitSplit] '{}': walk '{}' at {:.2f}, run '{}' at {:.2f} -> {}", NodeFactory::NodeName(ladder),
@@ -308,6 +315,17 @@ void OnClipDeactivated(RE::hkbClipGenerator* clip) {
     g_activeCount.store(static_cast<int>(g_active.size()), std::memory_order_relaxed);
 }
 
+float RunOf(RE::Actor* actor, const Moving& now) {
+    const auto* state = actor->AsActorState();
+    if (state && state->IsSprinting()) return 1.0f;
+    if (OneSpeed(actor)) return 0.0f;
+    if (!actor->IsPlayerRef() || now.partial)
+        return GaitShare::RunPart(now.speed, actor->GetWalkSpeed(), actor->GetRunSpeed());
+    return state && state->actorState1.running ? 1.0f : 0.0f;
+}
+
+float BlendInto(float run) { return g_blend[run >= 0.5f ? kRun : kWalk].load(std::memory_order_relaxed); }
+
 Share Step(RE::Actor* actor, float seconds, const Moving& now) {
     Share out;
     if (!actor || !g_variables.load()) return out;
@@ -318,14 +336,7 @@ Share Step(RE::Actor* actor, float seconds, const Moving& now) {
     auto& s = found->second;
     GaitShare::Frame frame;
     const bool player = actor->IsPlayerRef();
-    if (state && state->IsSprinting())
-        frame.run = 1.0f;
-    else if (OneSpeed(actor))
-        frame.run = 0.0f;
-    else if (!player || now.partial)
-        frame.run = GaitShare::RunPart(now.speed, actor->GetWalkSpeed(), actor->GetRunSpeed());
-    else if (state)
-        frame.run = state->actorState1.running ? 1.0f : 0.0f;
+    frame.run = RunOf(actor, now);
     if (player && state) {
         const auto& bits = state->actorState1;
         frame.moving = !now.letGo && (bits.movingForward || bits.movingBack || bits.movingLeft || bits.movingRight);
@@ -339,6 +350,11 @@ Share Step(RE::Actor* actor, float seconds, const Moving& now) {
     frame.walkBlend = g_blend[kWalk].load(std::memory_order_relaxed);
     frame.runBlend = g_blend[kRun].load(std::memory_order_relaxed);
     frame.seconds = seconds;
+    frame.startRun = now.startRun;
+    if (now.startRun >= 0.0f) {  // not the last files it played: sheathing plays another set's under a start
+        frame.walkMade = now.startMade[kWalk];
+        frame.runMade = now.startMade[kRun];
+    }
     out.changed = s.share.Step(frame);
     out.value = s.share;
     if (out.changed && player) {
@@ -351,12 +367,16 @@ Share Step(RE::Actor* actor, float seconds, const Moving& now) {
     return out;
 }
 
-void Write(RE::BShkbAnimationGraph* graph, float axis, const Share& share, bool force) {
+void Write(RE::BShkbAnimationGraph* graph, float axis, const Share& share, StartShare::Read read, bool force) {
     if (!graph || (!share.changed && !force)) return;
     const auto variables = g_variables.load();
     if (!variables) return;
-    for (const auto& v : *variables)
-        graph->SetGraphVariableFloat(v.name, share.value.Axis(axis, v.weight[kWalk], v.weight[kRun]));
+    for (const auto& v : *variables) {
+        float value = share.value.Axis(axis, v.weight[kWalk], v.weight[kRun]);
+        if (v.start && read != StartShare::Read::kNone)
+            if (const float slot = v.weight[read == StartShare::Read::kWalk ? kWalk : kRun]; slot > 0.0f) value = slot;
+        graph->SetGraphVariableFloat(v.name, value);
+    }
 }
 
 bool Any() { return g_variables.load() != nullptr; }

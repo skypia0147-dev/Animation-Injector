@@ -6,6 +6,7 @@
 #include "runtime/LadderSpec.h"
 #include "runtime/MoveHold.h"
 #include "runtime/GaitShare.h"
+#include "runtime/StartShare.h"
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -241,6 +242,107 @@ int main() {
             Check(only.ok && only.locomotion.walkSpeed == 0.0f && Near(only.locomotion.runBlend, 0.3f), "<Run> alone");
             Check(Rejected(R"(<Locomotion><Run blend="0.3"/></Locomotion>)"), "<Run> needs its speed");
             Check(Rejected(R"(<Locomotion><Run speed="320"/><Run speed="300"/></Locomotion>)"), "one <Run>");
+        }
+        // <Start set blend> (core/LocomotionStart.h).
+        {
+            const std::string gaits = R"(<Walk speed="120"/><Run speed="320"/>)";
+            const auto with = [&](const std::string& rest) { return "<Locomotion>" + gaits + rest + "</Locomotion>"; };
+            const auto two = Parse(with(R"(<Start set="2HM"/><Start set="Bow" blend="0.2"/>)"));
+            const auto& starts = two.locomotion.starts;
+            Check(two.ok && two.locomotion.AnyStart() && starts[1].declared && Near(starts[1].blend, 0.1f) &&
+                      starts[4].declared && Near(starts[4].blend, 0.2f) && !starts[0].declared,
+                "<Start> by set, blend 0.1 by default");
+            Check(!Parse(with("")).locomotion.AnyStart(), "no <Start>");
+            Check(Parse(with(R"(<Tree weapon="2HW" use="own"/><Start set="2HW"/>)")).ok, "2HW with its own tree");
+            Check(Rejected(with(R"(<Start set="2HW"/>)")), "2HW without its own tree");
+            Check(Rejected(with(R"(<Start set="Sheathed"/>)")), "a set without a start");
+            Check(Rejected(with(R"(<Start blend="0.1"/>)")), "set is required");
+            Check(Rejected(with(R"(<Start set="2HM"/><Start set="2HM"/>)")), "one <Start> per set");
+            Check(Rejected(with(R"(<Except set="2HM"/><Start set="2HM"/>)")), "a set left out");
+            Check(Rejected(R"(<Locomotion><Walk speed="120"/><Start set="2HM"/></Locomotion>)"), "<Run> is missing");
+        }
+        // The start's share (runtime/StartShare.h).
+        {
+            using Phase = StartShare::Phase;
+            using Read = StartShare::Read;
+            const float dt = 0.01f;
+            const StartShare::Frame stand{.still = true, .seconds = dt};
+            StartShare s;
+            s.Step(stand);
+            Check(s.phase == Phase::kReady && Near(s.share, StartShare::kBoth) && s.reading == Read::kWalk,
+                "standing: ready, the walk slot to read");
+            StartShare::Frame go{.active = true, .starts = true, .left = 0.7f, .seconds = dt};
+            s.Step(go);
+            Check(s.reading == Read::kWalk, "the walk slot until its file was read");
+            go.walkRead = go.walkPaired = true;
+            s.Step(go);
+            Check(s.reading == Read::kRun && Near(s.share, StartShare::kBoth), "then the run slot");
+            go.runRead = true;
+            s.Step(go);
+            Check(s.Playing() && s.share == 1.0f && s.reading == Read::kNone && s.Direct(), "the start alone");
+            auto playing = s;
+            for (int i = 0; i < 12; ++i) playing.Step(go);
+            Check(playing.Playing() && !playing.Direct(), "a later change of direction is followed");
+            auto ended = playing;
+            go.left = 0.02f;
+            ended.Step(go);
+            Check(ended.Playing(), "two frames left");
+            go.left = 0.01f;
+            ended.Step(go);
+            Check(ended.phase == Phase::kOff && ended.share == 0.0f, "the cycle takes over a frame before the end");
+            go.left = 0.5f;
+            ended.Step(go);
+            Check(ended.phase == Phase::kOff, "no start again while it moves");
+            auto changed = playing;
+            go.run = 1.0f;
+            changed.Step(go);
+            Check(changed.phase == Phase::kLeave && changed.share < 1.0f && changed.share > 0.9f,
+                "a gait without a start: the start gives way");
+            go.runPaired = true;
+            changed = playing;
+            changed.Step(go);
+            Check(changed.Playing() && Near(changed.run, dt / 0.3f), "the other gait's start blends in");
+            go.gaitBlend = 0.0f;
+            changed.Step(go);
+            Check(changed.run == 1.0f, "blend 0 at once");
+            // A moveset without starts.
+            StartShare plain;
+            plain.Step(stand);
+            StartShare::Frame bare{
+                .active = true, .starts = true, .walkRead = true, .runRead = true, .left = 0.7f, .seconds = dt};
+            plain.Step(bare);
+            plain.Step(bare);
+            Check(plain.phase == Phase::kOff && plain.share == 0.0f, "no annotation: the cycle from the third frame");
+            // Another parent plays the cycle's clips.
+            StartShare sneak;
+            sneak.Step(stand);
+            sneak.Step({.active = true, .seconds = dt});
+            Check(sneak.phase == Phase::kOff, "no start clip: off");
+            // The locomotion comes back under a moving actor.
+            StartShare back;
+            back.Step(stand);
+            for (int i = 0; i < 12; ++i) back.Step({.seconds = dt});
+            Check(back.phase == Phase::kOff && back.share == 0.0f, "moving without its locomotion: no start");
+            back.Step(stand);
+            Check(back.phase == Phase::kReady, "standing again: ready");
+            // A file that is never read does not keep the cycle on.
+            StartShare slow;
+            slow.Step(stand);
+            for (int i = 0; i < 2 * StartShare::kReadLimit; ++i)
+                slow.Step({.active = true, .starts = true, .left = 0.7f, .seconds = dt});
+            Check(slow.phase == Phase::kOff, "an unread file is waited for, not forever");
+            // Out of sight its graph goes on 4 times a second: the frames between do not count.
+            StartShare away;
+            away.Step(stand);
+            for (int i = 0; i < 4 * StartShare::kReadLimit; ++i)
+                away.Step({.active = true, .starts = true, .updated = false, .left = 0.7f, .seconds = dt});
+            Check(away.phase == Phase::kRead, "frames its graph did not go on are not counted");
+            // The cycle's own share while a start shows (runtime/GaitShare.h).
+            GaitShare under;
+            under.Step({.run = 1.0f, .walkMade = true, .runMade = true, .seconds = dt, .startRun = 1.0f});
+            Check(under.run == 1.0f && under.walk == 0.0f, "under a run's start: the run alone at once");
+            under.Step({.walkMade = false, .runMade = true, .seconds = dt, .startRun = 0.0f});
+            Check(under.run == 0.0f && under.walk == 0.0f, "a walk not made for the split keeps vanilla's mix");
         }
         Check(Rejected(R"(<Locomotion smoothing="0.1"/>)"), "smoothing is gone");
         Check(Rejected(R"(<Locomotion runUpperBody="true"/>)"), "runUpperBody is gone");

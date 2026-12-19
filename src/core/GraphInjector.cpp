@@ -17,6 +17,7 @@
 #include "Settings.h"
 #include "core/BoundedNodeSearch.h"
 #include "core/OwnLocomotion.h"
+#include "core/LocomotionStart.h"
 #include "core/LocomotionGraph.h"
 #include "core/SyncPointFix.h"
 #include "core/UpperLayer.h"
@@ -347,9 +348,10 @@ int RegisterAnimationFiles(RE::hkbCharacterStringData* strings, const char* stag
         }
         return true;
     };
-    // <Tree use="own">: the own trees' locomotion files after the action files, in every third-person character
-    // project (core/OwnLocomotion.h Files()).
-    if (append(files) && !firstPerson && rig == PairedRig::Kind::kCharacter) append(OwnLocomotion::Files());
+    // <Tree use="own">, <Start>: the own trees' locomotion files and the start files after the action files, in every
+    // third-person character project (Files() of core/OwnLocomotion.h and core/LocomotionStart.h).
+    if (append(files) && !firstPerson && rig == PairedRig::Kind::kCharacter && append(OwnLocomotion::Files()))
+        append(LocomotionStart::Files());
     const char* project = strings->name.c_str();
     // The loading panel's animation row: the character projects (both views), whose tables the actions fill.
     if (!files.empty() &&
@@ -2646,7 +2648,7 @@ HkbSymbolIdMap* SymbolHook(RE::hkbBehaviorGraph* a_master, const RE::BSScrapArra
             thread, a_path ? a_path : "(none)", a_graphs.size(), Actions::Count(), mapsEmpty);
     const auto filesStart = ProfileClock::now();
     int filesAdded = 0;
-    if (Actions::Count() > 0 || !OwnLocomotion::Files().empty()) {
+    if (Actions::Count() > 0 || !OwnLocomotion::Files().empty() || !LocomotionStart::Files().empty()) {
         auto* setup = a_character ? a_character->setup.get() : nullptr;
         auto* data = setup ? setup->data.get() : nullptr;
         filesAdded = RegisterAnimationFiles(data ? data->stringData.get() : nullptr, "pre-symbol");

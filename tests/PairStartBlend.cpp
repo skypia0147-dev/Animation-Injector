@@ -14,20 +14,6 @@ void Check(bool result, const char* message) {
         std::exit(1);
     }
 }
-bool Near(const RE::NiTransform& a, const RE::NiTransform& b) {
-    if ((a.translate - b.translate).Length() > .005f || std::abs(a.scale - b.scale) > .0001f) return false;
-    for (unsigned i = 0; i < 3; ++i)
-        for (unsigned j = 0; j < 3; ++j)
-            if (std::abs(a.rotate.entry[i][j] - b.rotate.entry[i][j]) > .0001f) return false;
-    return true;
-}
-RE::NiTransform Pose(float x, float y, float z, float yaw, float scale = 1) {
-    RE::NiTransform p;
-    p.translate = {x, y, z};
-    p.rotate.SetEulerAnglesXYZ({0, 0, yaw});
-    p.scale = scale;
-    return p;
-}
 }
 int main() {
     using namespace AnimationInjector;
@@ -131,67 +117,6 @@ int main() {
     Check(clock.Weight(true, std::numeric_limits<float>::quiet_NaN(), .1f) == 0,
         "invalid clock cannot release held visual");
 
-    // Model/parent can jump and rotate during native preparation. The visible
-    // root at weight zero must remain at its pre-start world pose for both roles.
-    for (unsigned i = 0; i < 120; ++i)
-        for (unsigned role = 0; role < 2; ++role) {
-            const float turn = -3.14f + i * .053f;
-            const auto held = Pose(120 + role * 80, 200, role ? 160.f : 3.f, -turn, .8f + role * .4f);
-            const auto parent = Pose(170 + role * 80, 222, 0, turn, 1.2f);
-            const auto local = Pose(0, 0, role ? 100.f : 0.f, turn * .5f, .9f);
-            const auto motion = parent * local;
-            const auto start = PairStartBlend::Local(parent, held, motion, 0);
-            const auto end = PairStartBlend::Local(parent, held, motion, 1);
-            Check(Near(parent * start, held), "native mark placement must not teleport visible root");
-            Check(Near(end, local), "completed blend must exactly return to authored local pose");
-            const auto midway = parent * PairStartBlend::Local(parent, held, motion, .5f);
-            Check((midway.translate - (held.translate + motion.translate) * .5f).Length() < .005f,
-                "world-space halfway blend");
-            // Simulate a descendant skin bone: parent/root correction is composed once.
-            const auto foot = Pose(3, 5, -10, .1f);
-            Check(Near(parent * start * foot, held * foot), "unmapped descendant follows root without stretching");
-        }
-    // Native acceptance owns travel limits. Finite large transitions must still
-    // retain their first frame and finish at the authored pose without snapping.
-    for (float distance : {401.f, 800.f, 5000.f}) {
-        const auto parent = Pose(distance, -distance, 90, 1.7f);
-        const auto held = Pose(0, 0, 170, -1.1f);
-        const auto local = Pose(0, 5, 0, .2f);
-        Check(Near(parent * PairStartBlend::Local(parent, held, parent * local, 0), held),
-            "native-approved long transition preserves the initial visible pose");
-        Check(Near(PairStartBlend::Local(parent, held, parent * local, 1), local),
-            "native-approved long transition reaches the authored pose");
-    }
-    // Putdown hands the carried world pose to the common native blend. Its
-    // physical parent may already be on the ground in a newly loaded cell.
-    for (unsigned i = 0; i < 120; ++i) {
-        const auto held = Pose(200 + i * 3.f, -500, 160, .037f * i, 1.2f);
-        const auto oldParent = Pose(-200, 100, 0, -.021f * i);
-        const auto groundParent = Pose(220 + i * 3.f, -505, -12, .053f * i, .9f);
-        const auto authored = Pose(1, 5, 140, -.02f * i);
-        auto local = authored;
-        PairStartBlend::Layer<RE::NiTransform> carryLayer, nativeLayer;
-        carryLayer.Apply(local, oldParent.Invert() * held);
-        Check(Near(oldParent * local, held), "detachment bridge holds shoulder pose before native Start");
-        Check(carryLayer.Restore(local, Near), "handoff removes exactly the old carry overlay");
-        const auto motion = groundParent * local;
-        PairStartBlend::Clock common;
-        common.Begin(.4f);
-        const auto weight = common.Weight(false, -1, -1);
-        nativeLayer.Apply(local, PairStartBlend::Local(groundParent, held, motion, weight));
-        Check(Near(groundParent * local, held), "handoff cannot flash the already grounded physical base");
-        Check(!carryLayer.Restore(local, Near) && Near(groundParent * local, held),
-            "old carry cleanup cannot undo native visible pose");
-        Check(nativeLayer.Restore(local, Near) && Near(local, authored),
-            "common update restores authored pose before next engine frame");
-        nativeLayer.Apply(
-            local, PairStartBlend::Local(groundParent, held, groundParent * authored, common.Weight(true, .4f, .4f)));
-        Check(Near(local, authored), "common clip clock alone completes putdown transition");
-        const auto ragdoll = Pose(4, 9, 13, 1.5f);
-        local = ragdoll;
-        Check(!nativeLayer.Restore(local, Near) && Near(local, ragdoll),
-            "new physics pose wins over stale native cleanup");
-    }
     struct Camera {
         bool toggleAnimCam = false, freeRotationEnabled = true;
         float orbit = 2.81223f, body = 3.20292f;
@@ -216,5 +141,5 @@ int main() {
     PairStartCamera::SetMode(camera, false, original);
     Check(calls == 2, "non-owned/finished pair passes through to existing camera hook");
     std::cout
-        << "Start blend: 120 native activation cache regressions, 240 paired-role transforms, shared clip clocks, skin continuity and camera orbit regression passed\n";
+        << "Start blend: 120 native activation cache regressions, shared clip clocks and camera orbit regression passed\n";
 }

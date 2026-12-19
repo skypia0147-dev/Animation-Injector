@@ -1483,7 +1483,7 @@ bool BeginPutdown() {
 }
 void Update(float delta) {
     ++frames;
-    // Again after the engine's player update (the first run is before it, also on paused frames):
+    // Again after the engine's player update (the first run is before it):
     // a hit, knockdown or load notice that arrived during that update ends or suspends the carry
     // before this frame's steps use it.
     BeforeUpdate();

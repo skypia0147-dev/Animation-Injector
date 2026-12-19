@@ -29,6 +29,7 @@ struct GaitShare {
         bool standing = false;                    // the player at Speed 0 with no movement key
         float walkBlend = 0.3f, runBlend = 0.3f;  // seconds into each gait
         float seconds = 0.0f;
+        float startRun = -1.0f;  // a start file plays alone (runtime/StartShare.h): its run share
     };
 
     // How much of a run `speed` is, between the actor's walking and running speeds: an NPC, whose running state does not
@@ -41,6 +42,13 @@ struct GaitShare {
     // One frame. True when a share changed.
     bool Step(const Frame& f) {
         const float walkBefore = walk, runBefore = run;
+        // The cycle is not shown under a start: it takes the gait's own share at once, for when the start ends.
+        if (f.startRun >= 0.0f) {
+            walk = f.walkMade ? 1.0f - f.startRun : 0.0f;
+            run = f.runMade ? f.startRun : 0.0f;
+            stood = false;
+            return walk != walkBefore || run != runBefore;
+        }
         const float blend = f.run >= 0.5f ? f.runBlend : f.walkBlend;
         Move(walk, f.walkActive || (f.moving && f.walkMade) ? 1.0f - f.run : 0.0f, blend, f.seconds);
         if (stood && !f.standing) {

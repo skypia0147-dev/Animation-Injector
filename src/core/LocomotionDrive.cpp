@@ -8,6 +8,7 @@
 #include "runtime/TdmMovement.h"
 #include "core/NodeChildren.h"
 #include "core/GaitSplit.h"
+#include "core/LocomotionStart.h"
 
 #include <algorithm>
 #include <atomic>
@@ -332,6 +333,7 @@ struct UpdateAnimation {
         bool partial = false;        // the player's stick part of the way
         GaitSplit::Share gaitShare;  // <Walk>, <Run> (core/GaitSplit.h): a gait alone, read with the ladder's values
         const bool gaitSplit = GaitSplit::Any();
+        LocomotionStart::Shown start;  // <Start> (core/LocomotionStart.h)
         float actorSpeed = 0.0f, walkSpeed = 0.0f, runSpeed = 0.0f;
         // The actor's values, read once at the first graph that needs them.
         const auto activeIndex = manager->GetRuntimeData().activeGraph;
@@ -371,8 +373,15 @@ struct UpdateAnimation {
                             runSpeed = actor->GetRunSpeed();
                         }
                     }
-                    if (gaitSplit)
-                        gaitShare = GaitSplit::Step(actor, delta, {kept, standing, letGo, partial, actorSpeed});
+                    if (gaitSplit) {
+                        GaitSplit::Moving moving{kept, standing, letGo, partial, actorSpeed};
+                        start = LocomotionStart::Step(actor, delta, moving);
+                        if (start.playing) {
+                            moving.startRun = start.run;
+                            moving.startMade = start.made;
+                        }
+                        gaitShare = GaitSplit::Step(actor, delta, moving);
+                    }
                 }
                 float timer = 0.0f;
                 graph->GetGraphVariableFloat(ladderHoldName, timer);
@@ -381,7 +390,9 @@ struct UpdateAnimation {
                     axisNow, sampledNow, kept, runningMoving, standing, letGo, walkSpeed, runSpeed, delta, timer);
                 if (next != axisNow) graph->SetGraphVariableFloat(ladderName, next);
                 if (timer != timerBefore) graph->SetGraphVariableFloat(ladderHoldName, timer);
-                if (gaitSplit) GaitSplit::Write(graph.get(), next, gaitShare, next != axisNow);
+                if (gaitSplit)
+                    GaitSplit::Write(graph.get(), next, gaitShare, start.read, next != axisNow || start.readChanged);
+                LocomotionStart::Write(graph.get(), start);
                 // The player stopping: the ladders' clips slow with the Speed and stand still. A stop from a run or walk
                 // slows by the Speed over the Speed it began at (the axis is SpeedSampled's scale, not Speed's: 112
                 // against 80 in the 12-07 walk); the stop after a lower action, whose Speed fell to 0 in the action,
@@ -423,8 +434,13 @@ struct UpdateAnimation {
             const bool tracked =
                 graph->GetGraphVariableFloat(anchorName, anchor) && graph->GetGraphVariableFloat(holdName, hold);
             const float anchorBefore = anchor, holdBefore = hold;
-            nextDirection = TurnStep(actor, graph.get(), active, held, nextDirection, graphSpeed, delta,
-                tracked ? &anchor : nullptr, tracked ? &hold : nullptr);
+            // Into a start file nothing of the old direction shows: no following, no cross blend from it.
+            if (start.direct && graphSpeed > 0.0f) {
+                anchor = nextDirection;
+                hold = 0.0f;
+            } else
+                nextDirection = TurnStep(actor, graph.get(), active, held, nextDirection, graphSpeed, delta,
+                    tracked ? &anchor : nullptr, tracked ? &hold : nullptr);
             if (tracked && anchor != anchorBefore) graph->SetGraphVariableFloat(anchorName, anchor);
             if (tracked && hold != holdBefore) graph->SetGraphVariableFloat(holdName, hold);
             if (nextDirection != held) graph->SetGraphVariableFloat(heldDirection, nextDirection);
@@ -459,6 +475,7 @@ void ResetOnLoad() {
     g_playerLadderStep.store(1.0f);
     g_playerStopFrom = 1.0f;
     GaitSplit::Reset();
+    LocomotionStart::Reset();
 }
 
 void NoteLadderClips(RE::hkbNode* ladder) {
@@ -516,6 +533,10 @@ bool RebindLadderSpeed(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder) {
         EnsureVariable(graph, kLadderHoldVariable, 0.0f);
     }
     return done;
+}
+
+bool BindParameter(RE::hkbBehaviorGraph* graph, RE::hkbNode* blender, const char* variable, float initial) {
+    return RebindParameter(graph, blender, "blendParameter", "SpeedSampled", variable, true, initial);
 }
 
 bool RebindLadderAxis(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder, const char* variable) {
