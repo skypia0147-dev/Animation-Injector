@@ -20,10 +20,7 @@ namespace AnimationInjector::AnimationPreloader {
 //   - Ordinary files (Action) in the projects of their action's view (runtime/ViewSpec.h): the
 //     character's third-person ones, and the first-person one when the copy is there
 //     (Actors\Character\_1stPerson\<file>, loose or in an archive): when [Preload] bOrdinary is on
-//     (default), in declaration order. [Preload] iOrdinaryBudgetMB limits their
-//     file size per project (default 0: no limit, as OAR); files past it load when played, as before
-//     0.12.224. Sizes are read from the loose files once at Install, only when a budget is set; a file not
-//     found on disk (an archive) counts as the average size.
+//     (default), in declaration order, all of them as OAR does.
 //   - The files of the own locomotion trees (core/OwnLocomotion.h Files) in the character's third-person
 //     projects: always, before the action files. A looping clip never picks up a file that arrives while it
 //     plays, so the first walk or run on such a file showed a still pose until the actor stopped (11-20).

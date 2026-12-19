@@ -150,6 +150,26 @@ int main() {
             const float half = Angle(own, KeepSpine(Axis(0, 0, 1, -70), below, own, 0.5f));
             Check(std::fabs(half - whole * 0.5f) < 0.05f, "lower: w moves part of the way");
         }
+        // aimPitch (LeanSpine): the chest turns by the whole pitch about the side axis, a third at each joint; up leans it
+        // back, whatever the hips do under it.
+        for (const Quat& com : {id, Axis(0, 0, 1, 90), Multiply(Axis(0, 0, 1, 40), Axis(0, 1, 0, 12))}) {
+            const std::array<Quat, 3> locals{Axis(1, 0, 0, 5), Axis(0, 1, 0, 10), Axis(0, 0, 1, -20)};
+            const auto out = LeanSpine(com, locals, 30.0f * 3.14159265f / 180.0f);
+            Quat before = com, after = com;
+            for (int i = 0; i < 3; ++i) {
+                before = Multiply(before, locals[i]);
+                after = Multiply(after, out[i]);
+                Check(Same(after, Multiply(Axis(1, 0, 0, 10.0f * static_cast<float>(i + 1)), before)),
+                    "aimPitch: a third of the pitch at each joint, in the model's frame");
+            }
+            const auto none = LeanSpine(com, locals, 0.0f);
+            Check(Same(none[0], locals[0]) && Same(none[2], locals[2]), "aimPitch: no pitch is the clip's own pose");
+        }
+        {
+            // Up: a point over the hips goes backward (the model's front is +Y).
+            const Quat q = LeanSpine(id, {id, id, id}, 0.5f)[0];
+            Check(-2.0f * (q[0] * q[3]) < 0.0f, "aimPitch: up leans back");
+        }
         std::cout << "UpperStabilize: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& e) {

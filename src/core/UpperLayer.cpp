@@ -3,6 +3,7 @@
 #include "core/AnimationLimit.h"
 #include "core/BlenderLayout.h"
 #include "core/NodeFactory.h"
+#include "core/PoseTrackBones.h"
 #include "core/PoseTrackReader.h"
 #include "core/TreeCopy.h"
 #include "core/UpperStabilize.h"
@@ -25,8 +26,11 @@ using Havok::BlenderGeneratorLayout;
 using Havok::ManualSelectorLayout;
 using Binding = RE::hkbVariableBindingSet::Binding;
 using Quat = UpperStabilize::Quat;
+using PoseTrackBones::Chain;
+using PoseTrackBones::kPoseTrack;
+using PoseTrackBones::ReadRotation;
+using PoseTrackBones::WriteRotation;
 
-constexpr int kPoseTrack = 2;                 // hkbGeneratorOutput::TRACK_POSE (core/CarryPoseLock)
 constexpr float kBlenderMarker = 1.2345e-7f;  // AI_Layer_Upper's referencePoseWeightThreshold
 constexpr float kMixMarker = 2.3456e-7f;      // AI_Layer_Upper_Mix's
 constexpr float kLowerMarker = 3.4567e-7f;    // AI_Layer_Lower's (1.1.1)
@@ -140,18 +144,6 @@ RE::hkReferencedObject* MakeMaskOf(const RE::hkaSkeleton* skeleton, const std::v
         }
     NodeFactory::OwnArray(mask->boneWeights, weights, n);
     return reinterpret_cast<RE::hkReferencedObject*>(mask);
-}
-
-// The bone's chain from the root, by the skeleton's parent indices; empty when the name is not there.
-std::vector<int> Chain(const RE::hkaSkeleton* skeleton, const char* name, int& index) {
-    index = -1;
-    for (int i = 0; i < skeleton->bones._size; ++i)
-        if (const char* n = skeleton->bones._data[i].name.c_str(); n && _stricmp(n, name) == 0) index = i;
-    std::vector<int> chain;
-    if (index < 0 || skeleton->parentIndices._size != skeleton->bones._size) return chain;
-    for (int b = index; b >= 0 && chain.size() < 64; b = skeleton->parentIndices._data[b])
-        chain.insert(chain.begin(), b);
-    return chain;
 }
 
 // ── Where the layers go ─────────────────────────────────────────────────────────────────────────────────────────
@@ -293,12 +285,6 @@ BlenderGeneratorChildLayout* MakeChild(
 }
 
 // ── Pose tracks ────────────────────────────────────────────────────────────────────────────────────────────────
-bool ReadRotation(const PoseTrackReader::Output& output, int bone, Quat& out) {
-    const auto r = PoseTrackReader::Read(output, kPoseTrack, bone);
-    if (r.error) return false;
-    out = {r.qs[4], r.qs[5], r.qs[6], r.qs[7]};
-    return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]) && std::isfinite(out[3]);
-}
 bool ChainRotation(const PoseTrackReader::Output& output, const std::vector<int>& chain, Quat& out) {
     std::array<Quat, 64> locals{};
     for (std::size_t i = 0; i < chain.size(); ++i)
@@ -322,17 +308,6 @@ void BlendBone(PoseTrackReader::Output& output, const PoseTrackReader::Output& c
         &header, base + sizeof(PoseTrackReader::Master) + kPoseTrack * sizeof(PoseTrackReader::Header), sizeof(header));
     std::memcpy(base + header.offset + bone * 48, qs.data(), sizeof(qs));
 }
-// Writes one bone's rotation (Havok x, y, z, w) over a dense track already validated by a read of that bone.
-void WriteRotation(PoseTrackReader::Output& output, int bone, const Quat& q) {
-    const auto read = PoseTrackReader::Read(output, kPoseTrack, bone);
-    if (read.error) return;
-    auto* base = const_cast<std::byte*>(reinterpret_cast<const std::byte*>(output.tracks));
-    PoseTrackReader::Header header;
-    std::memcpy(
-        &header, base + sizeof(PoseTrackReader::Master) + kPoseTrack * sizeof(PoseTrackReader::Header), sizeof(header));
-    std::memcpy(base + header.offset + bone * 48 + 4 * sizeof(float), q.data(), 4 * sizeof(float));
-}
-
 // The slots' model-space spine rotation, kept for the character the thread is generating (Havok generates one
 // character's graph on one thread, children before their parent).
 struct Kept {

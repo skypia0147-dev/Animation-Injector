@@ -28,7 +28,8 @@ constexpr float kExpectLimit = 3.0f;        // a switch the plugin makes settles
 
 // The player's own third-person zoom (0.12.288): the last one seen in third person outside a run the plugin switched,
 // given back when a first-person start switches to third person (the engine's own is its closest). None seen yet:
-// the INI's [Camera] fSwitchZoom.
+// kSwitchZoom.
+constexpr float kSwitchZoom = 0.5f;
 float rememberedZoom = 0.0f;
 bool zoomRemembered = false;
 bool zoomCheck = false;  // log the zoom the frame after a switch: whether the engine kept it
@@ -50,12 +51,12 @@ void ApplyZoom() {
         logger::info("[ViewGuard] third-person zoom not set: the camera is not in third person after the switch");
         return;
     }
-    const float zoom = zoomRemembered ? rememberedZoom : FrameworkSettings::Get().switchZoom;
+    const float zoom = zoomRemembered ? rememberedZoom : kSwitchZoom;
     const float target = state->targetZoomOffset, current = state->currentZoomOffset, saved = state->savedZoomOffset;
     state->targetZoomOffset = state->currentZoomOffset = state->savedZoomOffset = zoom;
     zoomCheck = true;
     logger::info("[ViewGuard] third-person zoom {:.3f} ({}): engine target={:.3f} current={:.3f} saved={:.3f}", zoom,
-        zoomRemembered ? "last used" : "INI fSwitchZoom", target, current, saved);
+        zoomRemembered ? "last used" : "default", target, current, saved);
 }
 const char* Name(CameraView camera) {
     return camera == CameraView::kFirst ? "first" : camera == CameraView::kThird ? "third" : "scene";

@@ -512,21 +512,12 @@ int main(int argc, char** argv) {
         OwnLocomotion::treeFiles.clear();
         assert(ProjectMask("DefaultMale") == PairedRig::Mask(PairedRig::Kind::kCharacter) && ProjectMask(nullptr) == 0);
 
-        // A budget keeps declaration order; a file whose size cannot be read counts as the average.
-        const std::vector<OrdinaryClip> list = {{"a", "la"}, {"b", "lb"}, {"c", "lc"}, {"d", "ld"}};
-        const auto size = [](const std::string& file) -> std::optional<std::uint64_t> {
-            if (file == "c") return std::nullopt;  // counts as (40 + 30 + 10) / 3 = 26
-            return file == "a" ? 40 : file == "b" ? 30 : 10;
-        };
         Actions::specs = {};
-        const auto none = [](const std::string&) { return false; };
-        assert(BuildFiles(list, 80, size, none) == 1 && files.size() == 3 && files[2].path == "d");
-        assert(BuildFiles(list, 0, size, none) == 0 && files.size() == 4);  // 0: no limit, sizes never read
         // 0.12.225: the projects follow the action's view; first person only where the copy is (a missing
         // file would stall the engine's queue), and a file no project takes is no job.
         const std::vector<OrdinaryClip> viewed = {
             {"a", "la", View::kThird}, {"b", "lb", View::kBoth}, {"c", "lc", View::kFirst}, {"d", "ld", View::kFirst}};
-        BuildFiles(viewed, 0, size, [](const std::string& file) { return file != "d"; });
+        BuildFiles(viewed, [](const std::string& file) { return file != "d"; });
         assert(files.size() == 3 && files[0].rigs == third && files[1].rigs == both && files[2].rigs == kFirstPerson);
         // 1.0.8: a first-person pair has one file, its first-person copy: the third-person projects take it under
         // _1stPerson, the first-person project as written (its own folder).
@@ -534,7 +525,7 @@ int main(int argc, char** argv) {
         Actions::specs.push_back({});
         Actions::specs[0].clips = {{"p.hkx", "cp"}, {"p.hkx", "cp"}};
         Actions::specs[0].view.view = View::kFirst;
-        BuildFiles({}, 0, size, [](const std::string&) { return true; });
+        BuildFiles({}, [](const std::string&) { return true; });
         assert(files.size() == 2 && files[0].path == "_1stPerson\\p.hkx" && files[0].rigs == third && files[0].paired);
         assert(files[1].path == "p.hkx" && files[1].rigs == kFirstPerson && files[1].paired);
         Actions::specs = {};
@@ -564,5 +555,5 @@ int main(int argc, char** argv) {
         holders.clear();
         parked.clear();
     }
-    std::cout << "Production preload install: ordinary files after paired ones, first person, budget passed\n";
+    std::cout << "Production preload install: ordinary files after paired ones, first person passed\n";
 }

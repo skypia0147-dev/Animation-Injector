@@ -7,6 +7,7 @@
 #include "runtime/ClipPresence.h"
 #include "runtime/PairFeatures.h"
 #include "core/ClipHooks.h"
+#include "core/AimPitch.h"
 #include "core/SyncPointFix.h"
 #include "core/GaitSplit.h"
 #include "core/NodeFactory.h"
@@ -114,6 +115,8 @@ struct Activate {
             } else if (idx < 0)
                 logger::warn("[Clip] '{}' animation name could not be added to animationNames", a_this->name.c_str());
         }
+        // The upper body follows the player's look up and down (core/AimPitch.h).
+        AimPitch::OnClipActivated(a_this, a_ctx, ours ? Actions::Spec(action).aimPitch : 0.0f);
         // A start file beside one that plays begins at its time (core/LocomotionStart.h).
         const float ownStart = a_this->startTime;
         const float join = LocomotionStart::JoinTime(a_this, a_ctx);
@@ -216,6 +219,7 @@ struct Deactivate {
         ClipWindows::Deactivated(a_this);
         GaitSplit::OnClipDeactivated(a_this);
         LocomotionStart::OnClipDeactivated(a_this);
+        AimPitch::OnClipDeactivated(a_this);
         int action = -1, variant = -1;
         if (!Actions::FindClip(a_this->name.c_str(), action, variant)) return;
         if (Actions::Spec(action).paired.enabled) return;

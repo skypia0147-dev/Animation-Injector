@@ -66,6 +66,19 @@ Quat TurnLocal(const Quat& parentModel, const Quat& d, const Quat& local) {
     return Normalize(Mul(Conjugate(p), Mul(Normalize(d), Mul(p, Normalize(local)))));
 }
 
+std::array<Quat, 3> LeanSpine(const Quat& parentModel, const std::array<Quat, 3>& locals, float pitch) {
+    const float half = pitch / 6.0f;
+    const Quat share{std::sin(half), 0.0f, 0.0f, std::cos(half)};
+    std::array<Quat, 3> out{};
+    // The bones' model rotations as they were: a share each, so the three add up to the whole turn at the chest.
+    Quat parent = Normalize(parentModel);
+    for (std::size_t i = 0; i < locals.size(); ++i) {
+        out[i] = TurnLocal(parent, share, locals[i]);
+        parent = Multiply(parent, locals[i]);
+    }
+    return out;
+}
+
 std::array<Quat, 3> SpreadWaist(const Quat& parentModel, const Quat& pelvisLocal, const std::array<Quat, 3>& locals,
     const std::array<Quat, 4>& rests, float amount) {
     if (!(amount > 0.0f)) return locals;

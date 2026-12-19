@@ -420,6 +420,21 @@ int main() {
                 "a part action has no speed");
             Check(Refused(Parse("<Action id='A' clip='a.hkx' speed='S' speedStart='0'/>"), "out of range"),
                 "speedStart is above 0");
+            // aimPitch (1.2.0): the upper body follows the player's look up and down, in degrees either way.
+            const auto r = Parse("<Action id='A' clip='a.hkx' aimPitch='30'/><Action id='B' clip='b.hkx'/>"
+                                 "<Action id='C' clip='c.hkx' aimPitch='45' view='both'/>");
+            Check(r.ok && r["A"].aimPitch == 30.0f && r["B"].aimPitch == 0.0f && r["C"].aimPitch == 45.0f,
+                "aimPitch reads onto the action");
+            Check(
+                Refused(Parse("<Action id='A' clip='a.hkx' aimPitch='0'/>"), "out of range"), "aimPitch is 1 or more");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' aimPitch='90'/>"), "out of range"),
+                "aimPitch is 60 at most");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' aimPitch='30' body='upper'/>"), "aimPitch"),
+                "a part action has no aimPitch");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' aimPitch='30' rig='dog'/>"), "aimPitch"),
+                "a creature action has no aimPitch");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' aimPitch='30' view='first'/>"), "aimPitch"),
+                "a first-person action has no aimPitch");
         }
         std::cout << "Format 6 checks passed: " << checks << "\n";
         return 0;

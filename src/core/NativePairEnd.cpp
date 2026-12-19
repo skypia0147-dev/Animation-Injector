@@ -92,7 +92,7 @@ void Release(int slot, std::uint32_t id, std::uint64_t owner) {
 }
 
 Scope Configured() {
-    switch (FrameworkSettings::Get().pairEndPosition) {
+    switch (FrameworkSettings::Get().pairEndPosition.load()) {
     case 0: return Scope::kOff;
     case 1: return Scope::kAiPairs;
     default: return Scope::kEvery;
@@ -101,7 +101,7 @@ Scope Configured() {
 void Install() {
     installed = Configured() == Scope::kEvery;
     logger::info("[PairEnd] end position for pairs Animation Injector did not start: {} (iPairEndPosition={})",
-        installed ? "on" : "off", FrameworkSettings::Get().pairEndPosition);
+        installed ? "on" : "off", FrameworkSettings::Get().pairEndPosition.load());
 }
 void ObserveClip(
     RE::Actor* actor, const RE::hkbContext& context, const RE::BSSynchronizedClipGenerator& sync, bool exiting) {

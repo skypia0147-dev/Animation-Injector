@@ -73,15 +73,20 @@ XML을 직접 쓰려면 `XML_GUIDE.md`를 보세요.
 
 ## 설정
 
-`SKSE/Plugins/AnimationInjector.ini`의 주요 항목입니다. 나머지 항목은 INI의 설명을 보세요.
+`SKSE/Plugins/AnimationInjector.ini`에서 바꿉니다. [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352)가 있으면 게임 안의 `Animation Injector > Settings`에서도 바꿀 수 있고, 바꾼 값은 INI에 저장됩니다. INI를 직접 고쳤거나 `*`가 붙은 항목을 바꿨으면 게임을 다시 시작해야 적용됩니다.
 
 | 항목 | 기본값 | 의미 |
 |---|---|---|
+| `bAimPitch` | true | 이를 지원하는 공격(예: NBTP - MCO)에서 상체가 보는 위아래를 따라 젖혀지거나 숙여져, 높거나 낮은 대상에 닿음 |
+| `bBlockCancel` | false | 막기로 공격을 언제든 끊음. 공격 키를 누르고 0.2초 안에 누른 막기는 제외 |
+| `fPressHoldTime` | 0.2 | 짧게 누름과 길게 누름을 가르는 시간(초) |
+| `fPressDoubleWindow` | 0.25 | 두 번 누름으로 치는 간격(초) |
+| `bFollowTDM` | true | 이동 방향 조건과 동작의 회전 구간이 True Directional Movement 설정을 따름 |
 | `iNativePairAlignment` | 2 | 페어 시작 때 위치·방향 맞추기. 0 끔 / 1 이 모드의 페어만 / 2 모든 페어(킬무브 포함). |
-| `iPairEndPosition` | 2 | 페어가 끝날 때 위치·방향 보정(1인칭에서는 하지 않음). 0 끔 / 1 이 모드의 페어만 / 2 모든 페어 |
-| `bOrdinary` | true | 혼자 하는 동작의 애니메이션도 미리 불러 둠(페어는 항상 미리 불러 둠) |
-| `bLoadingProgress` | true | 게임 시작·로드 때 준비 진행과 엔진 한도(그래프 노드 수·애니메이션 수) 표시. 90% 넘으면 주황, 한도 때문에 빠진 게 있으면 빨강. 그래프 막대는 바닐라 한도(65,535)의 두 배까지 그리고 가운데에 한도 표시가 있습니다. 넘은 부분은 번호를 다시 매겼으면 보라(`extended`), 못 했으면 빨강. 동작 XML이 없어도 표시됩니다 |
-| `bNodeIdRenumber` | true | 비헤이비어 모드가 많아 그래프 노드가 65,535개를 넘어도 게임이 튕기지 않도록 상태머신마다 고유한 노드 번호를 줌. 이 모드의 동작도 빠지지 않습니다. SE 1.5.97·AE 지원 |
+| `iPairEndPosition` * | 2 | 페어가 끝날 때 위치·방향 보정(1인칭에서는 하지 않음). 0 끔 / 1 이 모드의 페어만 / 2 모든 페어 |
+| `bOrdinary` * | true | 혼자 하는 동작의 애니메이션도 미리 불러 둠(페어는 항상 미리 불러 둠) |
+| `bLoadingProgress` * | true | 게임 시작·로드 때 준비 진행과 엔진 한도(그래프 노드 수·애니메이션 수) 표시. 90% 넘으면 주황, 한도 때문에 빠진 게 있으면 빨강. 그래프 막대는 바닐라 한도(65,535)의 두 배까지 그리고 가운데에 한도 표시가 있습니다. 넘은 부분은 번호를 다시 매겼으면 보라(`extended`), 못 했으면 빨강. 동작 XML이 없어도 표시됩니다 |
+| `bNodeIdRenumber` * | true | 비헤이비어 모드가 많아 그래프 노드가 65,535개를 넘어도 게임이 튕기지 않도록 상태머신마다 고유한 노드 번호를 줌. 이 모드의 동작도 빠지지 않습니다. SE 1.5.97·AE 지원 |
 | `bDebug` | false | 상세 로그. 문제를 보고할 때만 켜세요 |
 
 ## 호환성
@@ -93,7 +98,7 @@ XML을 직접 쓰려면 `XML_GUIDE.md`를 보세요.
 
 ## 문제 보고
 
-1. INI에서 `bDebug = true`로 바꾸고 게임을 다시 시작합니다.
+1. INI에서 `bDebug = true`로 바꾸고 게임을 다시 시작합니다(게임 안 설정 페이지의 Detailed log를 켜도 됩니다).
 2. 문제를 재현합니다.
 3. `문서\My Games\Skyrim Special Edition\SKSE\AnimationInjector.log`(직전 실행은 `AnimationInjector.previous.log`)를 보내 주세요. 크래시라면 크래시 로거의 로그도 함께 보내 주세요. 사용한 동작 모드와 마지막에 한 동작도 알려 주세요.
 

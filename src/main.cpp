@@ -1,6 +1,7 @@
 #include "core/AnimationFileLifetime.h"
 #include "core/NodeIdRenumber.h"
 #include "core/PairRootScale.h"
+#include "core/AimPitch.h"
 #include "core/CarryPoseLock.h"
 #include "core/PairRootRuntime.h"
 #include "core/NativePairEnd.h"
@@ -37,6 +38,7 @@
 #include "core/AnimationLoadObserver.h"
 #include "ui/LoadingMenu.h"
 #include "ui/QteMenu.h"
+#include "ui/SettingsMenu.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/PairStartControl.h"
 #include "runtime/MainThread.h"
@@ -120,6 +122,7 @@ void EndSession() {
     EventEffects::ResetOnLoad();
     GripHold::ReleaseAll();
     LocomotionDrive::ResetOnLoad();
+    AimPitch::ResetOnLoad();
     ActionHistory::ResetOnLoad();
     HitHistory::ResetOnLoad();
     EventHistory::ResetOnLoad();
@@ -235,6 +238,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
             PairStartCamera::Install();
             PairRootScale::Install();
             CarryPoseLock::Install();  // After PairRootScale: it locks the scale-corrected pose.
+            AimPitch::Install();       // aimPitch= actions: the upper body follows the player's look up and down.
             CarryHold::Install();
             PairInputGate::Install();
             MotionHook::Install();  // Install outside the AMR hook.
@@ -242,11 +246,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
             AnimData::TryRegister("kDataLoaded");
             // Observe release input before the ordinary sink can start a carry.
             Carry::Register();
-            InputSink::Get()->SetPressTiming(
-                {FrameworkSettings::Get().pressHoldTime, FrameworkSettings::Get().pressDoubleWindow});
-            // A running action's key transitions tell their presses apart with the same times.
-            ActionLinks::SetPressTiming(
-                {FrameworkSettings::Get().pressHoldTime, FrameworkSettings::Get().pressDoubleWindow});
+            SettingsMenu::ApplyPressTiming();
+            SettingsMenu::Register();  // Optional: the settings page in SKSE Menu Framework.
             InputSink::Register();
             HitDispatch::Register();  // Gameplay hit dispatch and optional diagnostics
             StartupRecord::Finish("data-loaded");

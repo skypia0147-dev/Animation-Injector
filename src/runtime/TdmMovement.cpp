@@ -49,10 +49,6 @@ void ReadSettings() {
 }
 
 void Load() {
-    if (!FrameworkSettings::Get().followTdm) {
-        logger::info("[TDM] movement conditions: the keys, no Rotate-window turn (bFollowTDM = false)");
-        return;
-    }
     if (!REX::W32::GetModuleHandleW(L"TrueDirectionalMovement.dll")) {
         logger::info("[TDM] movement conditions: the keys, no Rotate-window turn (TDM not loaded)");
         return;
@@ -65,10 +61,12 @@ void Load() {
     logger::info(
         "[TDM] movement conditions and Rotate-window turn: follow TDM's settings (weapon drawn {}, sheathed {}){}",
         g_drawn, g_sheathed, g_api.load() ? "" : ", no target lock API");
+    if (!FrameworkSettings::Get().followTdm)
+        logger::info("[TDM] until bFollowTDM is turned on: the keys, no Rotate-window turn");
 }
 
 Mode Current(bool weaponDrawn, bool refresh) {
-    if (!g_present) return Mode::kAbsent;
+    if (!g_present || !FrameworkSettings::Get().followTdm) return Mode::kAbsent;
     if (auto* api = g_api.load(); api && api->GetTargetLockState()) return Mode::kTargetLock;
     std::lock_guard lock(g_settingsLock);
     if (refresh) ReadSettings();

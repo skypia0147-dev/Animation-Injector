@@ -550,15 +550,11 @@ struct OrdinaryClip {
     View view = View::kThird;  // its action's (runtime/ViewSpec.h)
 };
 // The file list: paired files first (each with the rigs that use it), then ordinary files in declaration
-// order until `budget` bytes of file size (0: no limit). `size` reads a file's size; a file it cannot read
-// counts as the average of those it can. An ordinary file goes to the projects of its action's view: the
+// order. An ordinary file goes to the projects of its action's view: the
 // third-person ones, and the first-person one only when `firstPerson` finds the copy there. That project
 // reads its names under Actors\Character\_1stPerson, and a request for a file that is not there never
-// completes and holds up the files queued after it (the engine reads them one after another). Returns the
-// ordinary files left out by the budget.
-std::size_t BuildFiles(const std::vector<OrdinaryClip>& ordinary, std::uint64_t budget,
-    const std::function<std::optional<std::uint64_t>(const std::string&)>& size,
-    const std::function<bool(const std::string&)>& firstPerson) {
+// completes and holds up the files queued after it (the engine reads them one after another).
+void BuildFiles(const std::vector<OrdinaryClip>& ordinary, const std::function<bool(const std::string&)>& firstPerson) {
     files.clear();
     std::unordered_map<std::string, std::size_t> byPath;  // lowercase path -> files index
     const auto lower = [](std::string text) {
@@ -600,39 +596,8 @@ std::size_t BuildFiles(const std::vector<OrdinaryClip>& ordinary, std::uint64_t 
         if (InFirst(clip.view) && firstPerson(clip.file)) bits |= kFirstPerson;
         return bits;
     };
-    if (!budget) {
-        for (const auto& clip : ordinary)
-            if (const auto bits = mask(clip)) add(clip.file, clip.loader, bits, false);
-        return 0;
-    }
-    std::vector<std::optional<std::uint64_t>> sizes;
-    std::uint64_t known = 0, knownCount = 0;
-    for (const auto& clip : ordinary) {
-        sizes.push_back(size(clip.file));
-        if (sizes.back()) {
-            known += *sizes.back();
-            ++knownCount;
-        }
-    }
-    const std::uint64_t average = knownCount ? known / knownCount : 0;
-    std::uint64_t used = 0;
-    std::size_t left = 0;
-    for (std::size_t i = 0; i < ordinary.size(); ++i) {
-        const auto bytes = sizes[i].value_or(average);
-        if (used + bytes > budget) {
-            ++left;
-            continue;
-        }
-        used += bytes;
-        if (const auto bits = mask(ordinary[i])) add(ordinary[i].file, ordinary[i].loader, bits, false);
-    }
-    return left;
-}
-// A declared clip's size on disk (Data\Meshes\Actors\Character\<file>), or nothing for a file in an archive.
-std::optional<std::uint64_t> LooseFileSize(const std::string& file) {
-    std::error_code error;
-    const auto bytes = std::filesystem::file_size(std::filesystem::path("Data/Meshes/Actors/Character") / file, error);
-    return error ? std::nullopt : std::optional<std::uint64_t>(bytes);
+    for (const auto& clip : ordinary)
+        if (const auto bits = mask(clip)) add(clip.file, clip.loader, bits, false);
 }
 // A declared clip's first-person copy, loose or in an archive (the engine's own file lookup).
 bool InFirstPerson(const std::string& file) {
@@ -668,8 +633,8 @@ void Install() {
     const auto& settings = FrameworkSettings::Get();
     if (!settings.injectState) return;
     std::vector<OrdinaryClip> ordinary;
-    // The files of the own locomotion trees (<Tree use="own">), whatever bOrdinary says and before the action files
-    // (a budget reaches them last): a looping clip whose file is not resident plays nothing for the whole of its
+    // The files of the own locomotion trees (<Tree use="own">), whatever bOrdinary says and before the action
+    // files: a looping clip whose file is not resident plays nothing for the whole of its
     // first activation, so the first walk or run in each direction slid in a still pose until the actor stopped
     // (11-20, the unarmed files; the file was there on the clip's next activation).
     for (const auto& file : OwnLocomotion::Files())
@@ -701,8 +666,7 @@ void Install() {
         logger::info("[Preload] {} declared files have no file of their own (an animation replacer such as OAR gives "
                      "them as they play): not preloaded",
             replaced);
-    const auto budget = static_cast<std::uint64_t>(settings.preloadOrdinaryBudgetMB) << 20;
-    const auto left = BuildFiles(ordinary, budget, LooseFileSize, InFirstPerson);
+    BuildFiles(ordinary, InFirstPerson);
     if (files.empty()) return;
     REL::Relocation<std::uintptr_t> graph{RE::VTABLE_hkbBehaviorGraph[0]};
     UpdateHook::original = graph.write_vfunc(5, UpdateHook::thunk);
@@ -710,15 +674,9 @@ void Install() {
     DeactivateHook::original = graph.write_vfunc(7, DeactivateHook::thunk);
     HookWatch::NoteSlot("AnimationPreloader DeactivateHook", graph, 7);
     const auto paired = std::count_if(files.begin(), files.end(), [](const File& file) { return file.paired; });
-    std::string note;
-    if (!settings.preloadOrdinary)
-        note = " (ordinary preloading off)";
-    else if (left)
-        note = " (" + std::to_string(left) + " past the " + std::to_string(settings.preloadOrdinaryBudgetMB) +
-               " MB budget load when played)";
     const auto firstPerson =
         std::count_if(files.begin(), files.end(), [](const File& file) { return file.rigs & kFirstPerson; });
     logger::info("[Preload] graph Update/Deactivate installed: {} paired + {} ordinary files ({} in first person){}",
-        paired, files.size() - paired, firstPerson, note);
+        paired, files.size() - paired, firstPerson, settings.preloadOrdinary ? "" : " (ordinary preloading off)");
 }
 }

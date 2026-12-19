@@ -3,39 +3,64 @@
 #include "runtime/ActionSpec.h"
 #include "runtime/LadderSpec.h"
 #include "runtime/GraphVariables.h"
+#include <atomic>
+#include <span>
+#include <variant>
 
 namespace AnimationInjector {
 
+struct SettingItem;
 // 프레임워크 설정: Data\SKSE\Plugins\AnimationInjector.ini
+// The atomics are what a player sets, in the INI or on the settings page (Items, ui/SettingsMenu.h); graph threads
+// read them while the page changes them.
 struct FrameworkSettings {
-    // [Inject]
-    bool injectState = true;          // false = 자가검증 로그만, 삽입 없음
-    std::int32_t stateIdBase = 7700;  // First injected stateId; each machine hands out free ids from here
-    int wildcardPriority = 5000;      // 진입 와일드카드·상속 전이 우선순위 (MCO 5000). 공격 중첩 상태 캔슬에 필요
-    bool convertAnnotations = true;   // HKX 주석 → 트리거/이벤트 (슬롯 모델 전제)
-    // [Display]
-    bool loadingProgress = true;
-    // [Preload] (core/AnimationPreloader.h)
-    bool preloadOrdinary = true;      // ordinary action animations too, not only paired ones
-    int preloadOrdinaryBudgetMB = 0;  // their file size per project; 0 = no limit
-    // [Input] Press kinds of starts (runtime/PressKinds.h), in seconds.
-    float pressHoldTime = 0.2f;
-    float pressDoubleWindow = 0.25f;
-    bool blockCancel = false;  // a block of the player's ends an attack at any time (core/ActionYield.h)
-    // [Camera]
-    float switchZoom = 0.5f;  // third-person zoom of a first-person start before any zoom of the player's was seen
+    // [Input]
+    std::atomic<bool> aimPitch = true;      // aimPitch= actions turn the player's upper body (core/AimPitch.h)
+    std::atomic<bool> blockCancel = false;  // a block of the player's ends an attack at any time (core/ActionYield.h)
+    // Press kinds of starts (runtime/PressKinds.h), in seconds.
+    std::atomic<float> pressHoldTime = 0.2f;
+    std::atomic<float> pressDoubleWindow = 0.25f;
     // [Compatibility]
-    int nativePairAlignment = 2;  // 0 off, 1 Animation Injector pairs only, 2 every native paired scene
-    int pairEndPosition = 2;     // end position (core/NativePairEnd.h): 0 off, 1 Animation Injector pairs, 2 every pair
-    bool nodeIdRenumber = true;  // graphs past the node id limit are renumbered (core/NodeIdRenumber)
-    bool followTdm =
-        true;  // movement conditions and the Rotate-window turn follow TDM's settings (runtime/TdmMovement.h, TdmTurn.h); false: the keys, no turn
+    // Movement conditions and the Rotate-window turn follow TDM's settings (runtime/TdmMovement.h); false: the keys,
+    // no turn.
+    std::atomic<bool> followTdm = true;
+    std::atomic<int> nativePairAlignment = 2;  // 0 off, 1 Animation Injector pairs only, 2 every native paired scene
+    std::atomic<int> pairEndPosition = 2;      // end position (core/NativePairEnd.h): 0 off, 1 our pairs, 2 every pair
+    std::atomic<bool> nodeIdRenumber = true;   // graphs past the node id limit are renumbered (core/NodeIdRenumber)
+    // [Preload] ordinary action animations too, not only paired ones (core/AnimationPreloader.h)
+    std::atomic<bool> preloadOrdinary = true;
+    // [Display]
+    std::atomic<bool> loadingProgress = true;
     // [Debug]
-    bool debug = false;
+    std::atomic<bool> debug = false;
+    // Development only: read from the INI, but not in the packaged one (tools/package_release.py) nor on the page.
     bool ragdollTrace = false;  // Carry physics trace for HKX_Edit calibration (core/RagdollTrace).
+    bool injectState = true;    // false = 자가검증 로그만, 삽입 없음
 
     static FrameworkSettings& Get();
     void Load();
+
+    // Every setting above but the development ones, in the page's order.
+    static std::span<const SettingItem> Items();
+    float Value(const SettingItem& item) const;       // a flag: 0 or 1
+    void Set(const SettingItem& item, float value);   // clamped to the item's range
+    void Save(const SettingItem& item) const;         // this one value into the INI, the rest of the file kept
+    std::string Text(const SettingItem& item) const;  // as the INI has it
+};
+// One setting, for the INI and the settings page alike.
+struct SettingItem {
+    std::variant<std::atomic<bool> FrameworkSettings::*, std::atomic<int> FrameworkSettings::*,
+        std::atomic<float> FrameworkSettings::*>
+        value;
+    const char* section;
+    const char* key;
+    const char* group;  // the page's heading above this row, or nullptr
+    const char* label;  // ends in " *" when a change applies after a restart
+    const char* help;
+    float min = 0.0f, max = 1.0f;
+    const char* choices = nullptr;  // a number picked from a list: its texts from 0, each ended by a zero
+
+    bool IsFlag() const { return value.index() == 0; }
 };
 
 // 액션 선언 로더: Data\SKSE\Plugins\AnimationInjector\<모드>\*.xml

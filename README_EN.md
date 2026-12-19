@@ -73,15 +73,20 @@ To write the XML by hand, see `XML_GUIDE_EN.md`.
 
 ## Settings
 
-The main entries of `SKSE/Plugins/AnimationInjector.ini`. See the INI's notes for the others.
+Set in `SKSE/Plugins/AnimationInjector.ini`. With [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352) installed they can also be changed in game under `Animation Injector > Settings`, which saves them to the INI. An INI edited by hand, or a change to an entry marked `*`, applies after restarting the game.
 
 | Entry | Default | Meaning |
 |---|---|---|
+| `bAimPitch` | true | In attacks made for it (such as NBTP - MCO's), the upper body leans back or bends forward to where you look, reaching higher and lower targets |
+| `bBlockCancel` | false | Blocking ends your attack at any time, except a block pressed within 0.2 s of the attack key |
+| `fPressHoldTime` | 0.2 | Seconds that separate a tap from a hold |
+| `fPressDoubleWindow` | 0.25 | Seconds within which a second press makes a double press |
+| `bFollowTDM` | true | Movement direction conditions and an action's rotation window follow True Directional Movement's settings |
 | `iNativePairAlignment` | 2 | Lining up position and facing when a pair starts. 0 off / 1 this mod's pairs only / 2 all pairs (killmoves included). |
-| `iPairEndPosition` | 2 | Position and facing correction when a pair ends (not in first person). 0 off / 1 this mod's pairs only / 2 all pairs |
-| `bOrdinary` | true | Preload the animations of single-actor actions too (pairs are always preloaded) |
-| `bLoadingProgress` | true | Show preparation progress and the engine limits (graph nodes, animations) when the game starts and a save loads. Amber from 90%, red when something was left out. The graph bar spans twice the vanilla limit (65,535) with a mark at the limit; the part past it is purple (`extended`) when the graph was renumbered, red when it could not be. Shown even with no action XML installed |
-| `bNodeIdRenumber` | true | When many behavior mods take a graph past 65,535 nodes, give every state machine its own node id so the game does not crash, and this mod's actions are not left out. SE 1.5.97 and AE |
+| `iPairEndPosition` * | 2 | Position and facing correction when a pair ends (not in first person). 0 off / 1 this mod's pairs only / 2 all pairs |
+| `bOrdinary` * | true | Preload the animations of single-actor actions too (pairs are always preloaded) |
+| `bLoadingProgress` * | true | Show preparation progress and the engine limits (graph nodes, animations) when the game starts and a save loads. Amber from 90%, red when something was left out. The graph bar spans twice the vanilla limit (65,535) with a mark at the limit; the part past it is purple (`extended`) when the graph was renumbered, red when it could not be. Shown even with no action XML installed |
+| `bNodeIdRenumber` * | true | When many behavior mods take a graph past 65,535 nodes, give every state machine its own node id so the game does not crash, and this mod's actions are not left out. SE 1.5.97 and AE |
 | `bDebug` | false | Detailed log. Turn it on only to report a problem |
 
 ## Compatibility
@@ -93,7 +98,7 @@ The main entries of `SKSE/Plugins/AnimationInjector.ini`. See the INI's notes fo
 
 ## Reporting a problem
 
-1. Set `bDebug = true` in the INI and restart the game.
+1. Set `bDebug = true` in the INI and restart the game (or turn on Detailed log on the in-game settings page).
 2. Reproduce the problem.
 3. Send `Documents\My Games\Skyrim Special Edition\SKSE\AnimationInjector.log` (`AnimationInjector.previous.log` for the run before). For a crash, also send your crash logger's log. Say which action mods you use and which action you did last.
 

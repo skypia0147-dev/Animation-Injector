@@ -44,6 +44,11 @@ Quat AimTurn(const Quat& clipSpine, const Quat& spineModel, const Quat& spineRes
 Quat TurnLocal(const Quat& parentModel, const Quat& d, const Quat& local);
 Quat Multiply(const Quat& a, const Quat& b);  // b first, then a
 
+// <Action aimPitch> (1.2.0, core/AimPitch.h): the upper body turned by `pitch` about the model's side axis (+X, up
+// positive: it leans back), a third at each of the spine's three joints. `parentModel` is the spine's parent's model
+// rotation, `locals` the local rotations of Spine, Spine1, Spine2; returns their new ones.
+std::array<Quat, 3> LeanSpine(const Quat& parentModel, const std::array<Quat, 3>& locals, float pitch);
+
 // The waist (11-23, user report: the upper body's turn from the pelvis bent at one joint). The turns about the up axis
 // at the three joints pelvis -> Spine, Spine -> Spine1, Spine1 -> Spine2 (headings measured from each bone's reference
 // pose, model space) made equal by `amount` (0 .. 1): each joint takes its share of their sum, so the chest keeps its

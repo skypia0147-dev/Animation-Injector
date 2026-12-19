@@ -1053,7 +1053,7 @@ struct Compiler {
         shape(n,
             {"id", "clip", "view", "otherView", "air", "attack", "enter", "block", "lostBlend", "reorient",
                 "interruptOnHit", "loop", "maxHold", "rig", "body", "facing", "signal", "optional", "speed",
-                "speedStart"},
+                "speedStart", "aimPitch"},
             {"Exit", "Rotate", "IFrame", "HyperArmor", "TimeScale", "Cost", "MoveCancel", "Transition", "FindPartner",
                 "Carry", "QTE", "CarryRelease", "EventValues", "Do", "Camera"});
         if (!pair) {
@@ -1209,6 +1209,15 @@ struct Compiler {
             num(n, "speedStart", 10, 0.05);
             s.hasSpeedStart = true;
             s.speedStart = n.attribute("speedStart").as_float(1.0f);
+        }
+        // aimPitch="degrees" (1.2.0, ActionSpec.h): the upper body follows the player's look up and down.
+        if (n.attribute("aimPitch")) {
+            if (pair || n.attribute("body") || creature)
+                fail(n, "aimPitch is for a character's ordinary full-body actions (Action, no body or rig)");
+            if (s.view.view == View::kFirst)
+                fail(n, "aimPitch is for actions that play in third person (view=\"third\" or \"both\")");
+            num(n, "aimPitch", 60, 1);
+            s.aimPitch = n.attribute("aimPitch").as_float(0.0f);
         }
         // Charge (10-30): a loop plays on until a transition, a move cancel or its maxHold (ActionSpec.h LoopSpec).
         boolean(n, "loop");

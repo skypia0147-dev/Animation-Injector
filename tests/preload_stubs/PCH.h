@@ -134,7 +134,6 @@ struct FrameworkSettings {
     bool injectState = true;
     static inline bool ordinary = true;  // a test turns [Preload] bOrdinary off
     bool preloadOrdinary = ordinary;
-    int preloadOrdinaryBudgetMB = 0;
     static FrameworkSettings Get() { return {}; }
 };
 namespace Actions {

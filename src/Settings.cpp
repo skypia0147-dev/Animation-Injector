@@ -1,8 +1,10 @@
 #include "PCH.h"
 #include "Settings.h"
 #include <filesystem>
+#include <fstream>
 #include <pugixml.hpp>
 #include "declarations/XmlV2.h"
+#include "runtime/IniText.h"
 #include "runtime/TextUtil.h"
 
 namespace AnimationInjector {
@@ -18,14 +20,6 @@ struct Ini {
         const float v = std::wcstof(buf, &end);
         return end != buf ? v : def;
     }
-    std::int32_t Int(const wchar_t* sec, const wchar_t* key, std::int32_t def) const {
-        wchar_t buf[64] = {};
-        ::GetPrivateProfileStringW(sec, key, L"", buf, 64, path.c_str());
-        if (!buf[0]) return def;
-        wchar_t* end = nullptr;
-        const long v = std::wcstol(buf, &end, 0);
-        return end != buf ? static_cast<std::int32_t>(v) : def;
-    }
     bool Bool(const wchar_t* sec, const wchar_t* key, bool def) const {
         wchar_t buf[16] = {};
         ::GetPrivateProfileStringW(sec, key, L"", buf, 16, path.c_str());
@@ -40,33 +34,106 @@ FrameworkSettings& FrameworkSettings::Get() {
     return s;
 }
 
-void FrameworkSettings::Load() {
-    Ini ini{(std::filesystem::current_path() / "Data/SKSE/Plugins/AnimationInjector.ini").wstring()};
-    injectState = ini.Bool(L"Inject", L"bInjectState", true);
-    stateIdBase = ini.Int(L"Inject", L"iStateIdBase", 7700);
-    wildcardPriority = ini.Int(L"Inject", L"iWildcardPriority", 5000);
-    convertAnnotations = ini.Bool(L"Inject", L"bConvertAnnotations", true);
-    loadingProgress = ini.Bool(L"Display", L"bLoadingProgress", true);
-    preloadOrdinary = ini.Bool(L"Preload", L"bOrdinary", true);
-    preloadOrdinaryBudgetMB = std::clamp(ini.Int(L"Preload", L"iOrdinaryBudgetMB", 0), 0, 1 << 20);
-    switchZoom = std::clamp(ini.Float(L"Camera", L"fSwitchZoom", 0.5f), -1.0f, 2.0f);
-    pressHoldTime = std::clamp(ini.Float(L"Input", L"fPressHoldTime", 0.2f), 0.05f, 2.0f);
-    pressDoubleWindow = std::clamp(ini.Float(L"Input", L"fPressDoubleWindow", 0.25f), 0.05f, 2.0f);
-    blockCancel = ini.Bool(L"Input", L"bBlockCancel", false);
-    nativePairAlignment = std::clamp(ini.Int(L"Compatibility", L"iNativePairAlignment", 2), 0, 2);
-    pairEndPosition = std::clamp(ini.Int(L"Compatibility", L"iPairEndPosition", 2), 0, 2);
-    followTdm = ini.Bool(L"Compatibility", L"bFollowTDM", true);
-    debug = ini.Bool(L"Debug", L"bDebug", false);
-    ragdollTrace = ini.Bool(L"Debug", L"bRagdollTrace", false);
-    nodeIdRenumber = ini.Bool(L"Compatibility", L"bNodeIdRenumber", true);
-    if (debug) {
-        spdlog::set_level(spdlog::level::debug);
-        spdlog::flush_on(spdlog::level::debug);
+namespace {
+using F = FrameworkSettings;
+constexpr SettingItem kItems[]{
+    {&F::aimPitch, "Input", "bAimPitch", "Attacks", "Aim attacks up and down",
+        "The upper body leans back or bends forward to where you look, so attacks reach higher and lower targets.\n"
+        "For movesets made for it, such as NBTP - MCO"},
+    {&F::blockCancel, "Input", "bBlockCancel", nullptr, "Block cancels attacks",
+        "Blocking ends your attack at any time.\n"
+        "A block pressed within 0.2 seconds of the attack key does not"},
+    {&F::pressHoldTime, "Input", "fPressHoldTime", "Key presses", "Hold time",
+        "A press shorter than this is a tap, a longer one a hold", 0.05f, 2.0f},
+    {&F::pressDoubleWindow, "Input", "fPressDoubleWindow", nullptr, "Double press time",
+        "The second press has to come within this time after the first one is let go", 0.05f, 2.0f},
+    {&F::followTdm, "Compatibility", "bFollowTDM", "Movement", "Follow True Directional Movement",
+        "Movement directions in actions follow True Directional Movement's settings.\n"
+        "Off: the movement keys as pressed"},
+    {&F::nativePairAlignment, "Compatibility", "iNativePairAlignment", "Paired animations", "Start alignment",
+        "Moves the attacker onto its mark as a paired animation starts.\n"
+        "Lower it when another mod's killmoves start out of place",
+        0.0f, 2.0f, "Off\0Animation Injector only\0Every paired animation\0"},
+    {&F::pairEndPosition, "Compatibility", "iPairEndPosition", nullptr, "End position *",
+        "Keeps both actors where the paired animation left them instead of snapping back to where it started", 0.0f,
+        2.0f, "Off\0Animation Injector only\0Every paired animation\0"},
+    {&F::loadingProgress, "Display", "bLoadingProgress", "Loading", "Loading progress panel *",
+        "Shows the progress and the engine's limits when the game starts and a save loads"},
+    {&F::preloadOrdinary, "Preload", "bOrdinary", nullptr, "Preload animations *",
+        "Keeps every action's animations loaded.\n"
+        "Off: less memory, and an animation can be late the first time it plays"},
+    {&F::nodeIdRenumber, "Compatibility", "bNodeIdRenumber", nullptr, "Support many behavior mods *",
+        "Prevents the crash when behavior mods take a graph past 65535 nodes"},
+    {&F::debug, "Debug", "bDebug", "Debug", "Detailed log",
+        "Writes details to AnimationInjector.log. Turn it on to report a problem"},
+};
+std::filesystem::path IniPath() { return std::filesystem::current_path() / "Data/SKSE/Plugins/AnimationInjector.ini"; }
+void ApplyLogLevel(bool debug) {
+    const auto level = debug ? spdlog::level::debug : spdlog::level::info;
+    spdlog::set_level(level);
+    spdlog::flush_on(level);
+}
+}
+
+std::span<const SettingItem> FrameworkSettings::Items() { return kItems; }
+float FrameworkSettings::Value(const SettingItem& item) const {
+    return std::visit([&](auto member) { return static_cast<float>((this->*member).load()); }, item.value);
+}
+void FrameworkSettings::Set(const SettingItem& item, float value) {
+    value = std::clamp(value, item.min, item.max);
+    std::visit(
+        [&](auto member) {
+            using T = std::remove_cvref_t<decltype((this->*member).load())>;
+            if constexpr (std::is_same_v<T, bool>)
+                this->*member = value != 0.0f;
+            else
+                this->*member = static_cast<T>(value);
+        },
+        item.value);
+    ApplyLogLevel(debug);
+}
+std::string FrameworkSettings::Text(const SettingItem& item) const {
+    if (item.IsFlag()) return Value(item) != 0.0f ? "true" : "false";
+    return std::format("{:.6g}", Value(item));
+}
+void FrameworkSettings::Save(const SettingItem& item) const {
+    const auto path = IniPath();
+    std::string text;
+    std::error_code error;
+    if (std::filesystem::exists(path, error)) {
+        std::ifstream in(path, std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), {});
+        if (!in || text.empty()) {
+            logger::error("[Settings] AnimationInjector.ini could not be read: {} not saved", item.key);
+            return;
+        }
     }
-    logger::info("[Settings] framework: inject={} stateIdBase={} priority={} convertAnnotations={} debug={} "
-                 "nativePairAlignment={} pairEndPosition={} blockCancel={} ragdollTrace={}",
-        injectState, stateIdBase, wildcardPriority, convertAnnotations, debug, nativePairAlignment, pairEndPosition,
-        blockCancel, ragdollTrace);
+    IniText::Set(text, item.section, item.key, Text(item));
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << text;
+    out.close();
+    if (out)
+        logger::info("[Settings] saved [{}] {} = {}", item.section, item.key, Text(item));
+    else
+        logger::error("[Settings] AnimationInjector.ini could not be written: {} not saved", item.key);
+}
+
+void FrameworkSettings::Load() {
+    const Ini ini{IniPath().wstring()};
+    const auto wide = [](const char* text) { return std::wstring(text, text + std::strlen(text)); };
+    std::string all;
+    for (const auto& item : kItems) {
+        const auto section = wide(item.section), key = wide(item.key);
+        const float value = Value(item);  // the default
+        Set(item, item.IsFlag() ? (ini.Bool(section.c_str(), key.c_str(), value != 0.0f) ? 1.0f : 0.0f)
+                                : ini.Float(section.c_str(), key.c_str(), value));
+        all += std::format(" {}={}", item.key, Text(item));
+    }
+    ragdollTrace = ini.Bool(L"Debug", L"bRagdollTrace", false);
+    injectState = ini.Bool(L"Debug", L"bInjectState", true);
+    if (ragdollTrace) all += " bRagdollTrace=true";
+    if (!injectState) all += " bInjectState=false";
+    logger::info("[Settings]{}", all);
 }
 
 namespace Declarations {

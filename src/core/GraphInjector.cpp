@@ -204,7 +204,12 @@ std::unordered_set<std::int32_t>& PassIds(RE::hkbStateMachine* sm) {
     }
     return entry.used;
 }
-// A block of n unused state ids in the machine, handed out densely from iStateIdBase (ids used to
+// The first id given to our states; ids the machine already uses are skipped (TakeStateIds).
+constexpr std::int32_t kStateIdBase = 7700;
+// Our transitions' priority, MCO's and BFCO's: lower ones could not interrupt an attack. Both were INI settings
+// until 1.2.0.
+constexpr int kWildcardPriority = 5000;
+// A block of n unused state ids in the machine, handed out densely from kStateIdBase (ids used to
 // be spaced 100 per action index, which ran out after about 220 actions). -1 when the block would
 // pass 32767: larger ids were never exercised by the engine.
 std::int32_t TakeStateIds(RE::hkbStateMachine* sm, const std::unordered_set<std::int32_t>& used, int n) {
@@ -213,11 +218,11 @@ std::int32_t TakeStateIds(RE::hkbStateMachine* sm, const std::unordered_set<std:
     std::int32_t* next = &fallbackNext;
     if (g_pass) {
         auto& entry = g_pass->ids[sm];
-        if (entry.next == 0) entry.next = FrameworkSettings::Get().stateIdBase;
+        if (entry.next == 0) entry.next = kStateIdBase;
         next = &entry.next;
     } else
-        fallbackNext = FrameworkSettings::Get().stateIdBase;
-    std::int32_t base = std::max(FrameworkSettings::Get().stateIdBase, *next);
+        fallbackNext = kStateIdBase;
+    std::int32_t base = std::max(kStateIdBase, *next);
     for (;;) {
         if (base > 32767 - (n - 1)) return -1;
         std::int32_t clash = -1;
@@ -756,7 +761,7 @@ void InjectFirstPersonPair(int actionIndex, RE::hkbBehaviorGraph* graph, RE::hkb
     if (!enterEffect || !exitEffect || (spec.paired.lossBlend > 0.0f && !lossEffect) ||
         (spec.recovery.enabled && !recoveryEffect))
         return skip("blend effects unavailable");
-    const auto prio = static_cast<std::int16_t>(std::clamp(FrameworkSettings::Get().wildcardPriority, 0, 32767));
+    const auto prio = static_cast<std::int16_t>(kWildcardPriority);
     std::array<StateInfoLayout*, 2> states{};
     std::array<int, 2> enters{};
     std::array<RE::BSSynchronizedClipGenerator*, 2> syncs{};
@@ -1092,7 +1097,7 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
         addExit(recover, effect);
     }
     auto* clip = MakeClip(c.clipName.c_str(), c.file.c_str(), static_cast<std::uint16_t>(index),
-        MakeTriggerArray(triggers), nullptr, FrameworkSettings::Get().convertAnnotations);
+        MakeTriggerArray(triggers), nullptr, true);
     if (!clip) return fail("clip allocation failed");
     if (spec.loop.enabled) clip->mode = RE::hkbClipGenerator::kModeLooping;
     auto* outer = WrapCreatureNative(anchor, profile, clip, driven, spec.id + "_CreatureAction");
@@ -1101,8 +1106,7 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     RE::hkbGenerator* twinOuter = nullptr;
     TransitionInfoArrayLayout* twinExits = nullptr;
     if (twin) {
-        auto* twinClip =
-            TwinClip(clip, c, static_cast<std::uint16_t>(index), nullptr, FrameworkSettings::Get().convertAnnotations);
+        auto* twinClip = TwinClip(clip, c, static_cast<std::uint16_t>(index), nullptr, true);
         if (!twinClip) return fail("clip allocation failed");
         twinOuter = WrapCreatureNative(anchor, profile, twinClip, driven, spec.id + "_CreatureAction_Twin");
         if (!twinOuter) return fail("wrapper fields unavailable");
@@ -1245,8 +1249,7 @@ void InjectCreaturePair(int action, int role, RE::hkbBehaviorGraph* graph, RE::h
         auto* effect = SharedEffect(effects.exit, spec.paired.lossBlend, -1);
         if (event < 0 || !effect) return fail("loss exit unavailable");
         TransitionInfo transition{};
-        FillTransition(transition, event, returnState, effect, TransitionInfo::kDisableCondition,
-            FrameworkSettings::Get().wildcardPriority);
+        FillTransition(transition, event, returnState, effect, TransitionInfo::kDisableCondition, kWildcardPriority);
         exits->transitions.push_back(transition);
     }
     if (spec.recovery.enabled) {
@@ -1255,8 +1258,7 @@ void InjectCreaturePair(int action, int role, RE::hkbBehaviorGraph* graph, RE::h
         auto* effect = SharedEffect(effects.exit, seconds, -1);
         if (event < 0 || !effect) return fail("recovery exit unavailable");
         TransitionInfo transition{};
-        FillTransition(transition, event, returnState, effect, TransitionInfo::kDisableCondition,
-            FrameworkSettings::Get().wildcardPriority);
+        FillTransition(transition, event, returnState, effect, TransitionInfo::kDisableCondition, kWildcardPriority);
         exits->transitions.push_back(transition);
     }
     auto* state = MakeState(variant.enterEvent.c_str(), stateId, outer, exits);
@@ -1337,7 +1339,7 @@ const Binding* FindBinding(const RE::hkbVariableBindingSet* set, const char* mem
 struct NativeBindings {
     const Binding* startState = nullptr;
     const Binding* duration = nullptr;
-    // A machine with one state below iStateIdBase and the engine's state map (core/PairEntry.h).
+    // A machine with one state below kStateIdBase and the engine's state map (core/PairEntry.h).
     const RE::hkbStateMachine* singleState = nullptr;
 };
 NativeBindings FindNativeBindings(RE::hkbNode* root) {
@@ -1364,7 +1366,7 @@ NativeBindings FindNativeBindings(RE::hkbNode* root) {
             if (!found.startState) found.startState = FindBinding(machine->variableBindingSet.get(), "startStateId");
             if (!found.singleState && machine->states._size == 1 && machine->stateIDToIndexMap.get())
                 if (const auto* only = reinterpret_cast<const StateInfoLayout*>(machine->states._data[0]);
-                    only && only->stateId >= 0 && only->stateId < FrameworkSettings::Get().stateIdBase)
+                    only && only->stateId >= 0 && only->stateId < kStateIdBase)
                     found.singleState = machine;
             scanTransitions(machine->wildcardTransitions.get());
             for (int k = 0; k < machine->states._size; ++k)
@@ -1642,7 +1644,7 @@ const char* PreparePairContainers(RE::hkbBehaviorGraph* graph, RE::hkbStateMachi
     // The nested machines are copies of the root machine. Every loaded machine has the engine's state
     // map before symbol linking reads it; a machine built without one crashed there (0.12.13). The
     // copies point at the map of a native machine with a single state (one entry, index 0, which
-    // every container has) whose id is below iStateIdBase, while the nested ids are taken above it:
+    // every container has) whose id is below kStateIdBase, while the nested ids are taken above it:
     // the engine never finds them in that map, as it never finds the states injected into the root in
     // the root's map. The map is only pointed at, never counted or changed (it may not be a
     // reference-counted object), and injected nodes are never destroyed.
@@ -1795,8 +1797,7 @@ void StagePairExit(RE::hkbBehaviorGraph* graph, Pass::Pairs::Role& role, Transit
     }
     transition.transition = role.effects[kind];
     if (kind != kPairExit)
-        transition.priority =
-            static_cast<std::int16_t>(std::max<int>(transition.priority, FrameworkSettings::Get().wildcardPriority));
+        transition.priority = static_cast<std::int16_t>(std::max<int>(transition.priority, kWildcardPriority));
     AddRef(transition.transition);
     AddRef(transition.condition);
     role.exits->transitions.push_back(transition);
@@ -1996,7 +1997,7 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
         std::vector<TriggerDef> triggers;
         if (spec.exitTriggerBeforeEnd >= 0) triggers.push_back({spec.exitTriggerBeforeEnd, exitEvent, true});
         auto* transitions = MakeTransitionArray(0);
-        bool convert = FrameworkSettings::Get().convertAnnotations;
+        bool convert = true;
         auto* clipTriggers = ClipTriggers(std::move(triggers), graph, c, spec.id, convert);
         auto* clip =
             MakeClip(c.clipName.c_str(), c.file.c_str(), binding[i], clipTriggers, nativeIdle->generator, convert);
@@ -2132,7 +2133,6 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
     StateInfoLayout* startState, TransitionInfoArrayLayout*& wild, std::unordered_set<std::int32_t>& ids,
     RE::hkbCharacter* a_character, bool a_airRoute = false) {
     LoadingProgress::Registration loading(LoadingProgress::Outcome::kFailed);
-    const auto& fw = FrameworkSettings::Get();
     // Only entry events differ. Clip identity and runtime slots stay attached
     // to the same action so normal and airborne paths share one runner.
     auto spec = Actions::Spec(a_actionIdx);
@@ -2235,7 +2235,7 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
     // stateId 범위 (겹치지 않게)
     const std::int32_t base = TakeStateIds(sm, ids, n + (twin ? 1 : 0));
     if (base < 0) return fail("state IDs exhausted");
-    const auto prio = static_cast<std::int16_t>(std::clamp(fw.wildcardPriority, 0, 32767));
+    const auto prio = static_cast<std::int16_t>(kWildcardPriority);
 
     const RE::hkbNode* tmpl = sm;
     // States are added to the machine only after every clip was prepared (see the commit below).
@@ -2245,7 +2245,7 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
         const auto& c = spec.clips[i];
         std::vector<TriggerDef> trig;  // 시각이 음수인 슬롯은 HKX 주석이 이벤트를 쏜다 (트리거 생성 안 함)
         if (spec.exitTriggerBeforeEnd >= 0.0f) trig.push_back({spec.exitTriggerBeforeEnd, res.exitId, true});
-        bool convert = fw.convertAnnotations;
+        bool convert = true;
         auto* clipTriggers = ClipTriggers(std::move(trig), a_graph, c, spec.id, convert);
         auto* clip = MakeClip(c.clipName.c_str(), c.file.c_str(), bind[i], clipTriggers, tmpl, convert);
         if (spec.loop.enabled) clip->mode = RE::hkbClipGenerator::kModeLooping;  // charge (10-30): plays on

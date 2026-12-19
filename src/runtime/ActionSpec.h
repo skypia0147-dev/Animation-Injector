@@ -169,6 +169,9 @@ struct ActionSpec {
     // upper body points where the camera looks, left-right and up-down (core/UpperLayer.h SetAim). Default "legs": the
     // upper body follows the legs' heading.
     bool faceCamera = false;
+    // aimPitch="30" (1.2.0, core/AimPitch.h): while the player plays it the upper body leans back as it looks up and
+    // bends forward as it looks down, up to this many degrees either way. 0: the clip's own pose.
+    float aimPitch = 0.0f;
     // signal="MyBow_Charge" (1.0.9, runtime/Signals.h): the bool graph variable bAI_MyBow_Charge kept true while this
     // action plays, for an OAR condition. Empty: none.
     std::string signal;
