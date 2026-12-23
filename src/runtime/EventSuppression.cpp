@@ -95,6 +95,11 @@ bool Consume(RE::Actor* actor, const RE::BSFixedString& event) {
         // The same read-only preflight is used immediately before keyboard starts.
         if (const int selected = Actions::SelectStart(actor, rule.action); selected >= 0)
             return consumed("startable", selected);
+        // Only a vanilla stagger keeps the start out (1.2.2): the vanilla graph takes an attack under its stagger and
+        // plays it on past the end (12-23), so it does not get the event either.
+        if (rule.ownStart)
+            if (const int kept = Actions::SelectStartButForStagger(actor, rule.action); kept >= 0)
+                return consumed("staggered", kept);
     }
     return false;
 }

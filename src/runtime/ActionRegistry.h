@@ -57,6 +57,9 @@ const std::vector<std::pair<int, int>>& IncomingLinks(int action);
 ActionRunner& Runner(int a_idx);  // The player's runner, created on first use.
 // Any thread: an action with signal="Staggered" (runtime/SignalNames.h) plays on the actor and has not begun to leave.
 bool StaggerPlaying(RE::Actor* a_actor);
+// The action a start would begin now if the actor were not in the vanilla graph's stagger (1.2.2). -1: the graph is in
+// no stagger, or something else keeps the start out too.
+int SelectStartButForStagger(RE::Actor* actor, int action);
 // Any thread: an attack action (attack="…") or an action between two attacks plays on the actor and has not begun to
 // leave. The engine's attack stage stays none through it, so the attacking condition reads this too (1.2.0).
 bool AttackPlaying(RE::Actor* a_actor);

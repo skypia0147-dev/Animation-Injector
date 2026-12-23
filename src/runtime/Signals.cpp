@@ -52,9 +52,24 @@ struct Watched {
     RE::FormID id = 0;
     std::vector<std::uint8_t> written;
     std::vector<std::uint8_t> refusedLogged;
+    bool staggers = false;  // a stagger action (SignalNames.h kStaggered) played at the last update
 };
 std::vector<Watched> g_watched;  // main thread
 std::vector<std::uint8_t> g_wanted;
+
+// A stagger action is over: the engine's stagger flag goes with it (1.2.2). The engine raises the flag as it asks for a
+// stagger and lowers it at the vanilla graph's staggerStop. An action that took the event over an action of ours leaves
+// that graph without a stagger to end, and the flag stayed up about 3 s, by the engine's own time limit: no attack set
+// started, and each click played a vanilla attack (12-23 report). A vanilla stagger playing now keeps its flag.
+void EndEngineStagger(RE::Actor* actor) {
+    auto* state = actor->AsActorState();
+    if (!state || !state->IsStaggered()) return;
+    static const RE::BSFixedString isStaggering("IsStaggering");
+    bool staggering = false;
+    if (actor->GetGraphVariableBool(isStaggering, staggering) && staggering) return;
+    state->actorState2.staggered = 0;
+    logger::debug("[Signal] {:08X} the stagger action is over: the engine's stagger flag lowered", actor->GetFormID());
+}
 }  // namespace
 
 const std::vector<std::string>& Variables() { return Built().variables; }
@@ -107,6 +122,10 @@ void Update() {
             mark(PartRunner::Playing(actor.get(), static_cast<int>(layer)));
             mark(PartRunner::Queued(actor.get(), static_cast<int>(layer)));
         }
+        bool staggers = false;
+        for (std::size_t i = 0; i < variables.size(); ++i)
+            staggers = staggers || (g_wanted[i] && IsStagger(variables[i]));
+        if (std::exchange(w.staggers, staggers) && !staggers) EndEngineStagger(actor.get());
         if (actor->Is3DLoaded())
             for (std::size_t i = 0; i < variables.size(); ++i) {
                 if (g_wanted[i] == w.written[i]) continue;

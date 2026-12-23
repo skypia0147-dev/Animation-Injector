@@ -298,6 +298,15 @@ int SelectStart(RE::Actor* actor, int source, RE::ActorHandle partner, Condition
     return destination->CanStart() ? selected : -1;
 }
 
+int SelectStartButForStagger(RE::Actor* actor, int source) {
+    // The graph's own state, not the engine's flag: only the graph can play the vanilla attack.
+    static const RE::BSFixedString isStaggering("IsStaggering");
+    bool staggering = false;
+    if (!actor || !actor->GetGraphVariableBool(isStaggering, staggering) || !staggering) return -1;
+    const ExtendedConditions::StaggerOverlooked overlooked;
+    return SelectStart(actor, source);
+}
+
 int SelectPairedStart(RE::Actor* actor, int source, RE::ActorHandle partner, ConditionValues::Request* request) {
     if (source < 0 || source >= Count()) return -1;
     if (!Spec(source).flow.nodes.empty()) {

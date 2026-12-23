@@ -122,6 +122,18 @@ int main() {
         check(EventSuppression::Consume(&npc, "attackStart"));
         check(EventSuppression::Consume(player, "attackStart"));  // an event start is everyone's (1.1.1)
         Actions::runners[1] = {false, -1};
+        // 1.2.2: a start only a vanilla stagger keeps out keeps its own event from the vanilla graph.
+        check(!EventSuppression::Consume(player, "attackStart"));
+        Actions::butForStagger = 1;
+        check(EventSuppression::Consume(player, "attackStart"));
+        check(EventSuppression::Consume(&npc, "attackStart"));
+        // Not one that blocks while its action plays only, and not a blocked event that is no trigger of the start.
+        spec.suppress.when = SuppressSpec::When::kActive;
+        check(!EventSuppression::Consume(player, "attackStart"));
+        spec.suppress = {SuppressSpec::When::kStartable, {"attackStart", "blockStart"}};
+        EventSuppression::Load(Actions::specs);
+        check(!EventSuppression::Consume(player, "blockStart"));
+        Actions::butForStagger = -1;
         spec.trigger = {};
         spec.suppress.events.clear();
         EventSuppression::Load(Actions::specs);

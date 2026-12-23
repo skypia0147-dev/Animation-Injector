@@ -13,6 +13,12 @@
 #include <numbers>
 
 namespace AnimationInjector::ExtendedConditions {
+namespace {
+thread_local bool g_staggerOverlooked = false;
+}
+StaggerOverlooked::StaggerOverlooked() : _before(std::exchange(g_staggerOverlooked, true)) {}
+StaggerOverlooked::~StaggerOverlooked() { g_staggerOverlooked = _before; }
+
 ConditionFlow::Value Evaluate(const ConditionFlowXml::Predicate& p, RE::Actor* subject, RE::Actor* counterpart,
     int flow, int index, ConditionValues::Request& request) {
     using Test = ConditionFlowXml::Test;
@@ -239,6 +245,7 @@ ConditionFlow::Value Evaluate(const ConditionFlowXml::Predicate& p, RE::Actor* s
         if (p.option == "killmove") return boolean(subject->IsInKillMove());
         // The engine's flag, the vanilla graph's stagger state, or a stagger action of a set (signal="Staggered").
         if (p.option == "staggered") {
+            if (g_staggerOverlooked) return Value::kFalse;
             if (state->IsStaggered() || Actions::StaggerPlaying(subject)) return Value::kTrue;
             static const RE::BSFixedString isStaggering("IsStaggering");
             bool value = false;

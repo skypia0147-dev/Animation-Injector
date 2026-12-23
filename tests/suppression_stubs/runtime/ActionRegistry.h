@@ -26,4 +26,7 @@ inline int SelectStart(RE::Actor*, int) {
     ++queries;
     return selected;
 }
+// What the start would begin but for a vanilla stagger; -1 while there is none.
+inline int butForStagger = -1;
+inline int SelectStartButForStagger(RE::Actor*, int) { return butForStagger; }
 }
