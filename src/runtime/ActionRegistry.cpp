@@ -195,10 +195,14 @@ int ResolveFlow(
                 if (!data) return Value::kUnavailable;
                 auto* form = data->LookupForm(p.form, p.plugin);
                 if (!form) {
+                    // No loaded plugin has it: nobody is under such an effect and no global holds the value, so the
+                    // check is false, as a keyword's is since 1.1.0. Unavailable until 1.2.1: one check on an add-on
+                    // that is not installed stopped a start that blocks its event (12-23 report: no For Honor in
+                    // Skyrim stagger without Highlander.esp).
                     logger::debug(
-                        "[FormCondition] actor={:08X} flow={} plugin={} form={:X} result=unavailable reason=missing-form",
+                        "[FormCondition] actor={:08X} flow={} plugin={} form={:X} result=false reason=missing-form",
                         subject->GetFormID(), spec.id, p.plugin, p.form);
-                    return Value::kUnavailable;
+                    return Value::kFalse;
                 }
                 if (p.test == Test::kMagicEffect) {
                     auto* effect = form->As<RE::EffectSetting>();

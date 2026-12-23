@@ -167,9 +167,9 @@ G 키(패드 RB)를 누르면 구르기 HKX를 재생합니다.
 | `attackState` | `state` | 공격 단계: `none` `draw` `swing` `hit` `bowDraw` `bowDrawn` `bowReleased` 등 |
 | `movementDirection` | `option="forward\|back\|left\|right\|none"` | 이동 키 방향. True Directional Movement의 방향성 모드에서는 캐릭터가 입력 쪽으로 돌아 앞으로 달리므로, 이동 키를 누르고 있으면 항상 `forward`입니다(TDM이 없거나 다른 모드면 키 그대로) |
 | `chance` | `value`(0~100) | 그 확률로 |
-| `magicEffect` `perk` `spell` `race` `faction` `keyword` | `plugin="모드.esp"` `form="16진수 ID"` | 그것을 가졌을 때 |
+| `magicEffect` `perk` `spell` `race` `faction` `keyword` | `plugin="모드.esp"` `form="16진수 ID"` | 그것을 가졌을 때. 플러그인이 설치되지 않았거나 그 폼이 없으면 가진 것이 없으므로 거짓(1.2.1, `not="true"`면 참) |
 | `keyword` `wornKeyword` `equippedKeyword` | `keyword="WeapTypeClaw"`(Editor ID) — `plugin` `form` 대신. `equippedKeyword`는 `option="left\|right\|either"` | 그 키워드를 가졌을 때(본인·착용한 장비·그 손의 장비). 이름은 대소문자를 가리지 않고, 두 플러그인이 같은 이름을 쓰면 나중에 로드된 쪽. 어떤 플러그인에도 없는 이름이면 그 키워드를 가진 것이 없으므로 거짓(1.1.0, 로그에 info 한 줄). 그래서 다른 모드의 키워드를 조건 줄 하나에 넣어도 그 모드가 없는 사용자에게는 그 줄만 맞지 않습니다 |
-| `global` | `plugin` `form` `equals` | 글로벌 값이 같을 때 |
+| `global` | `plugin` `form` `equals` | 글로벌 값이 같을 때. 그 글로벌이 없으면 거짓(1.2.1) |
 | `previousAction` | `actions="A,B"`(이 파일의 동작) `within="초"` | 직전에 그 동작을 했을 때 |
 | `weather` | `option="pleasant\|cloudy\|rainy\|snow"` | 그 날씨 |
 | `hitReceived` | `option="normal\|power\|bash\|sneak\|blocked"` `within="초"` | 마지막으로 맞은 무기 공격이 일반(파워어택·방패 밀치기 아님)·파워어택·방패 밀치기·기습·막음일 때. 마법은 세지 않음. 막았을 때 `<Start event="blockHitStart">`에 `within="0.5"`로 씁니다 |

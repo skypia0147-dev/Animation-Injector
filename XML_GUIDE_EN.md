@@ -167,9 +167,9 @@ Common conditions:
 | `attackState` | `state` | the attack stage: `none` `draw` `swing` `hit` `bowDraw` `bowDrawn` `bowReleased` and more |
 | `movementDirection` | `option="forward\|back\|left\|right\|none"` | the movement key direction. In True Directional Movement's directional mode the character turns toward the input and runs forward, so any held movement key reads `forward` (without TDM or in its other modes, the keys as pressed) |
 | `chance` | `value` (0~100) | with that chance |
-| `magicEffect` `perk` `spell` `race` `faction` `keyword` | `plugin="Mod.esp"` `form="hex ID"` | it has that |
+| `magicEffect` `perk` `spell` `race` `faction` `keyword` | `plugin="Mod.esp"` `form="hex ID"` | it has that. When the plugin is not installed or has no such form, nothing has it and the check is false (1.2.1; true with `not="true"`) |
 | `keyword` `wornKeyword` `equippedKeyword` | `keyword="WeapTypeClaw"` (editor ID) instead of `plugin` `form`. `equippedKeyword` takes `option="left\|right\|either"` | it has that keyword (itself, the gear it wears, the gear in that hand). Names match without case; when two plugins use one name, the later loaded wins. A name no loaded plugin has is carried by nothing, so the check is false (1.1.0; one info line in the log). A row naming another mod's keyword therefore just does not match for players without that mod |
-| `global` | `plugin` `form` `equals` | the global equals the value |
+| `global` | `plugin` `form` `equals` | the global equals the value; false when there is no such global (1.2.1) |
 | `previousAction` | `actions="A,B"` (this file's actions) `within="seconds"` | it did that action just before |
 | `weather` | `option="pleasant\|cloudy\|rainy\|snow"` | that weather |
 | `hitReceived` | `option="normal\|power\|bash\|sneak\|blocked"` `within="seconds"` | the last weapon hit it took was normal (no power attack, no bash), a power attack, a bash, a sneak attack or blocked. Spells do not count. On a block, use it in `<Start event="blockHitStart">` with `within="0.5"` |

@@ -26,8 +26,10 @@ ConditionFlow::Value Evaluate(const ConditionFlowXml::Predicate& p, RE::Actor* s
     RE::TESForm* form = nullptr;
     if (!p.plugin.empty()) {
         auto* data = RE::TESDataHandler::GetSingleton();
-        form = data ? data->LookupForm(p.form, p.plugin) : nullptr;
-        if (!form) return Value::kUnavailable;
+        if (!data) return Value::kUnavailable;
+        // Nobody has what no loaded plugin has: false, as for a keyword's name below (1.2.1).
+        form = data->LookupForm(p.form, p.plugin);
+        if (!form) return Value::kFalse;
     } else if (!p.keyword.empty()) {
         // Named by editor ID: the keyword ActionRegistry found once the game data was in. One no loaded plugin has
         // is carried by nothing: every keyword check (equipped, worn, the actor's own) is false (1.1.0).
