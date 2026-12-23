@@ -12,6 +12,9 @@
 // (armorOn, an iframe) keeps the event from coming here (core/PlayerHooks).
 // Every action gives way (2026-12-13 user decision), but for pairs, which the engine holds, and stagger actions
 // (signal="Staggered"), which hold the actor as a vanilla stagger does (ActionSpec::yields).
+// Furniture takes the player from it too (1.2.1): the engine asks for the sitting idle once, as the player begins to use
+// the furniture, and FullBodyPlayerIdles refused it, so the player stood locked for about 14 s, until the engine put them
+// on it (12-23, a report with Wintersun's prayer mat during a sprint stop).
 // With [Input] bBlockCancel the player's blockStart ends an attack, or an action between two, the same way and the block
 // plays (2026-12-13 user decision; off by default). When: YieldRule::BlockEnds. The engine sends it once, at the press.
 namespace AnimationInjector::ActionYield {

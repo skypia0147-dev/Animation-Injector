@@ -42,6 +42,13 @@ bool Aims(RE::Actor* actor) {
     }
     return false;
 }
+// The player has begun to use furniture and is not in it yet: what the engine sends now is the furniture's.
+bool EntersFurniture(RE::Actor* actor) {
+    if (!actor->IsPlayerRef()) return false;
+    const auto* state = actor->AsActorState();
+    const auto sit = state ? state->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
+    return sit == RE::SIT_SLEEP_STATE::kWaitingForSitAnim || sit == RE::SIT_SLEEP_STATE::kWaitingForSleepAnim;
+}
 // Main thread. The keys were read before the game got them (core/InputDispatchHook).
 bool BlockInTime() {
     const auto pressed = HeldKeys::Get().LastAttackPress(
@@ -95,15 +102,17 @@ bool Deferred(RE::Actor* actor, const RE::BSFixedString& event, const std::vecto
     // The player's stagger. An NPC's staggerStart is a wildcard of the root machine and needs no help.
     static const RE::BSFixedString stagger{"StaggerPlayer"};
     static const RE::BSFixedString blockStart{"blockStart"};
-    const bool block = event == blockStart && FrameworkSettings::Get().blockCancel && actor->IsPlayerRef();
-    if (event != stagger && !block) {
+    const bool furniture = EntersFurniture(actor);
+    const bool block =
+        !furniture && event == blockStart && FrameworkSettings::Get().blockCancel && actor->IsPlayerRef();
+    if (event != stagger && !block && !furniture) {
         if (!any.load(std::memory_order_acquire)) return false;
         std::shared_lock guard(lock);
         if (!events.contains(event.c_str())) return false;
     }
     const int action = Actions::YieldingAction(actor);
     // An action whose own transition waits for this event takes it (runtime/ActionLinks).
-    if (action < 0 || ActionLinks::ClaimsEvent(actor->GetHandle(), event)) return false;
+    if (action < 0 || (!furniture && ActionLinks::ClaimsEvent(actor->GetHandle(), event))) return false;
     if (block && (!Actions::Spec(action).blockCancels || Aims(actor))) return false;
     // A start on this event whose conditions hold takes it (For Honor in Skyrim's staggers). One whose conditions do
     // not leaves it to the graph, so the action ends as without that start.
@@ -117,7 +126,9 @@ bool Deferred(RE::Actor* actor, const RE::BSFixedString& event, const std::vecto
     if (block && !BlockInTime()) return false;
     // The events are the third-person graph's: in first person no dodge would play in the action's place (12-13:
     // Dodge - MCO's event moves nobody there). The block is in both graphs.
-    if (event != stagger && !block && actor->IsPlayerRef() && ViewGuard::Current() == CameraView::kFirst) return false;
+    if (event != stagger && !block && !furniture && actor->IsPlayerRef() &&
+        ViewGuard::Current() == CameraView::kFirst)
+        return false;
     if (auto* runner = Actions::RunnerFor(actor, action, false)) runner->YieldTo(event);
     return false;
 }

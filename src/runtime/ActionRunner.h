@@ -121,6 +121,7 @@ private:
     void Finish();
     bool InterruptIfUnavailable();
     void ReleaseRotation();
+    bool FurnitureOwns();
     void PrepareExit(float blend);
     void MaintainRecoveryMovement();
     bool _interrupted = false;

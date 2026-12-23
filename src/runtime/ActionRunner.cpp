@@ -723,6 +723,13 @@ void ActionRunner::AdoptRotation() {
     _rotationAdopted = true;
 }
 
+// Furniture holds the actor: bAnimationDriven is what keeps them in it, and no action that is leaving writes it (1.2.1).
+bool ActionRunner::FurnitureOwns() {
+    auto* actor = Owner();
+    const auto* state = actor ? actor->AsActorState() : nullptr;
+    return state && state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal;
+}
+
 void ActionRunner::PrepareExit(float blend) {
     Qte::End(_owner, _idx);
     _recoveryMovement = false;
@@ -1097,7 +1104,8 @@ void ActionRunner::PostCancelWatch(float a_delta) {
     // paired session owns its own cleanup; never write its driven flag.
     PairedSession::Ticket ticket;
     const bool transferred =
-        PairedSession::TryGetTicket(_owner, ticket) || Actions::FindRunner(p, [&](int action, ActionRunner& r) {
+        FurnitureOwns() || PairedSession::TryGetTicket(_owner, ticket) ||
+        Actions::FindRunner(p, [&](int action, ActionRunner& r) {
             return action != _idx && r.GetState() != State::kIdle;
         });
     if (transferred) {
@@ -1222,7 +1230,7 @@ void ActionRunner::MaintainRecoveryMovement() {
     PairedSession::Ticket ticket;
     bool transferred = !actor || !actor->Is3DLoaded() || !actorState || actor->IsDead() || actor->IsInRagdollState() ||
                        actorState->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal || actorState->IsStaggered() ||
-                       actorState->IsBleedingOut() || (_recoveryAttackCleared && attacking) ||
+                       actorState->IsBleedingOut() || (_recoveryAttackCleared && attacking) || FurnitureOwns() ||
                        PairedSession::TryGetTicket(_owner, ticket);
     // The source attack may still report its old attack state on the acceptance frame.
     if (!attacking) _recoveryAttackCleared = true;
@@ -1545,6 +1553,7 @@ void ActionRunner::Finish() {
         }
     }
     if (_exitSent) {
+        if (FurnitureOwns()) _animDrivenSet = false;
         SetAnimationDriven(false, true);
         ReplayWeaponRequest(Owner(), Spec().id);
     } else
