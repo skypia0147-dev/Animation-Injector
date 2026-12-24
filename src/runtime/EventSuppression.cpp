@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/EventSuppression.h"
+#include "runtime/ActionLinks.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/ActionRunner.h"
 #include "runtime/SuppressionPolicy.h"
@@ -81,6 +82,15 @@ bool Consume(RE::Actor* actor, const RE::BSFixedString& event) {
         }
         if (when == SuppressSpec::When::kActive) continue;
         if (!player && !rule.ownStart) continue;
+        // The event is the running action's: its transition on it takes it, or the start picks the action that plays
+        // already (1.2.3). The vanilla graph played its own over that action, and the transition had no graph state
+        // left to go from (12-25: a target on the ground stood up at the next hit in a vanilla stagger). A start with
+        // a chance condition is asked both ways, so an event that may start nothing still goes on.
+        if (rule.ownStart)
+            if (const int taken =
+                    Actions::SelectTaken(actor, rule.action, ActionLinks::ClaimsEvent(actor->GetHandle(), event));
+                taken >= 0)
+                return consumed("taken", taken);
         const auto accepted = player ? input.Result(rule.action) : InputAcceptance::unseen;
         if (accepted != InputAcceptance::unseen) {
             if (accepted >= 0) {

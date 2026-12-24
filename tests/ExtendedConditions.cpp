@@ -153,6 +153,12 @@ int main() {
     for (int i = 0; i < 100; ++i) Check(queued.Chance(1, 2, 30) == first);
     Check(!queued.Chance(1, 2, 0));
     Check(queued.Chance(1, 2, 100));
+    // Asked both ways (1.2.3): the certain ones keep their answer.
+    queued.roll = ConditionValues::Request::Roll::kFail;
+    Check(!queued.Chance(1, 2, 99) && queued.Chance(1, 2, 100));
+    queued.roll = ConditionValues::Request::Roll::kPass;
+    Check(queued.Chance(1, 2, 1) && !queued.Chance(1, 2, 0));
+    queued.roll = ConditionValues::Request::Roll::kSeeded;
     int hits = 0;
     for (int i = 0; i < 10000; ++i) {
         ConditionValues::Request next;

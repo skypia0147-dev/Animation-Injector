@@ -1,4 +1,5 @@
 #include "runtime/EventSuppression.h"
+#include "runtime/ActionLinks.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/InputSink.h"
 #include <iostream>
@@ -127,6 +128,24 @@ int main() {
         Actions::butForStagger = 1;
         check(EventSuppression::Consume(player, "attackStart"));
         check(EventSuppression::Consume(&npc, "attackStart"));
+        Actions::butForStagger = -1;
+        // 1.2.3: an event the running action's transition takes, or whose start picks the action that plays already,
+        // is not the vanilla graph's either, chance conditions or not.
+        Actions::chance = true;
+        check(!EventSuppression::Consume(&npc, "attackStart"));
+        Actions::startable = 1;
+        check(!EventSuppression::Consume(&npc, "attackStart"));  // no transition claims it: the roll decides
+        ActionLinks::claimed = true;
+        check(EventSuppression::Consume(&npc, "attackStart"));
+        check(EventSuppression::Consume(player, "attackStart"));
+        Actions::startable = -1;
+        check(!EventSuppression::Consume(&npc, "attackStart"));  // claimed, but the start picks nothing: vanilla's
+        ActionLinks::claimed = false;
+        Actions::running = 1;
+        check(EventSuppression::Consume(&npc, "attackStart"));
+        Actions::running = -1;
+        Actions::chance = false;
+        Actions::butForStagger = 1;
         // Not one that blocks while its action plays only, and not a blocked event that is no trigger of the start.
         spec.suppress.when = SuppressSpec::When::kActive;
         check(!EventSuppression::Consume(player, "attackStart"));

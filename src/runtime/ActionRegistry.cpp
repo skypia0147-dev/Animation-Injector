@@ -307,6 +307,27 @@ int SelectStartButForStagger(RE::Actor* actor, int source) {
     return SelectStart(actor, source);
 }
 
+int SelectTaken(RE::Actor* actor, int source, bool claimed) {
+    auto* origin = RunnerFor(actor, source, true);
+    if (!origin) return -1;
+    // A start without conditions is the action it plays.
+    if (origin->IsActive() && Spec(source).flow.nodes.empty()) return source;
+    if (!origin->CanRequest()) return -1;
+    const auto target = CaptureTarget(actor, source, {});
+    int picked = -1;
+    using Roll = ConditionValues::Request::Roll;
+    for (const auto roll : {Roll::kFail, Roll::kPass}) {
+        ConditionValues::Request request;
+        request.roll = roll;
+        picked = ResolveFlow(actor, source, target, true, &request);
+        const auto* runner = RunnerFor(actor, picked, true);
+        if (!runner || runner->Spec().paired.enabled) return -1;
+        if (!runner->IsActive() && !(claimed && runner->CanStart())) return -1;
+        if (!HasChance(source)) break;
+    }
+    return picked;
+}
+
 int SelectPairedStart(RE::Actor* actor, int source, RE::ActorHandle partner, ConditionValues::Request* request) {
     if (source < 0 || source >= Count()) return -1;
     if (!Spec(source).flow.nodes.empty()) {
@@ -580,7 +601,15 @@ void DrainTriggers(float delta) {
             request.CaptureSprinting(item.sprinting);
             item.action = g_specs[origin].paired.enabled ? SelectPairedStart(actor.get(), origin, item.target, &request)
                                                          : SelectStart(actor.get(), origin, item.target, &request);
-            if (item.action < 0) continue;
+            if (item.action < 0) {
+                // The action its conditions pick is the one still leaving (1.2.3): it waits as a start that names its
+                // action does. It was dropped, and a target hit as it got up took no stagger (12-25).
+                item.action = origin;
+                if (!g_specs[origin].paired.enabled)
+                    wait(ResolveFlow(
+                        actor.get(), origin, item.target, !g_specs[origin].suppress.events.empty(), &request));
+                continue;
+            }
             const auto& spec = g_specs[item.action];
             if (auto* runner = RunnerFor(actor.get(), item.action, true)) {
                 if (spec.paired.enabled && !runner->ValidPairedTarget(item.target)) continue;

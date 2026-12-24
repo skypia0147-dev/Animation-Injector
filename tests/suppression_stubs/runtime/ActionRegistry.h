@@ -29,4 +29,8 @@ inline int SelectStart(RE::Actor*, int) {
 // What the start would begin but for a vanilla stagger; -1 while there is none.
 inline int butForStagger = -1;
 inline int SelectStartButForStagger(RE::Actor*, int) { return butForStagger; }
+// What the start picks while an action of the actor has its event: `running` plays already, `startable` could begin and
+// counts only when a transition of the running action claims the event.
+inline int running = -1, startable = -1;
+inline int SelectTaken(RE::Actor*, int, bool claimed) { return running >= 0 ? running : claimed ? startable : -1; }
 }

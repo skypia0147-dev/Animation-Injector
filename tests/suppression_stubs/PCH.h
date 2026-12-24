@@ -24,6 +24,7 @@ struct BSFixedString {
     }
 };
 struct Actor {
+    int GetHandle() const { return 0; }
     bool loaded = true, dead = false, ragdoll = false;
     bool Is3DLoaded() const { return loaded; }
     bool IsDead() const { return dead; }

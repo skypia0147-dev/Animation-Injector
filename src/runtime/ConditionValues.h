@@ -54,10 +54,14 @@ struct Request {
         static std::atomic_uint64_t sequence{1};
         if (!seed) seed = Mix(sequence.fetch_add(1, std::memory_order_relaxed));
     }
+    // Every roll fails or every roll passes: what a flow picks whichever way its chances fall (1.2.3).
+    enum class Roll { kSeeded, kFail, kPass };
+    Roll roll = Roll::kSeeded;
     bool Chance(int flow, int predicate, double percent) {
         Ensure();
         if (percent <= 0) return false;
         if (percent >= 100) return true;
+        if (roll != Roll::kSeeded) return roll == Roll::kPass;
         const auto bits = Mix(
             seed ^ Mix(static_cast<std::uint64_t>(flow)) ^ Mix(static_cast<std::uint64_t>(predicate) + 0x100000000ULL));
         return static_cast<double>(bits >> 11) * (100.0 / 9007199254740992.0) < percent;

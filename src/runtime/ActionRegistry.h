@@ -60,6 +60,10 @@ bool StaggerPlaying(RE::Actor* a_actor);
 // The action a start would begin now if the actor were not in the vanilla graph's stagger (1.2.2). -1: the graph is in
 // no stagger, or something else keeps the start out too.
 int SelectStartButForStagger(RE::Actor* actor, int action);
+// The action a start picks for its event, when an action of the actor already has that event (1.2.3): the one it picks
+// plays now, or (`claimed`: the running action's transition takes the event) it could begin. Whichever way its chance
+// conditions fall: -1 when one way picks nothing.
+int SelectTaken(RE::Actor* actor, int action, bool claimed);
 // Any thread: an attack action (attack="…") or an action between two attacks plays on the actor and has not begun to
 // leave. The engine's attack stage stays none through it, so the attacking condition reads this too (1.2.0).
 bool AttackPlaying(RE::Actor* a_actor);
