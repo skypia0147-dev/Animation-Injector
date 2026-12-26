@@ -24,7 +24,7 @@
 //   CamShake|strength|duration  StopVelocity  Ragdoll|direction|force  FireArrow|damage%
 //   Sound|file|bone|volume  SoundForm|plugin|form|bone|volume  GlobalSet|plugin|form|value
 //   ModEvent|name|text|number  CancelPair  GripHold|hand|view  GripRelease|hand|view
-//   AttackDataOn|name[|span]  AttackDataOff
+//   AttackDataOn|name[|span]  AttackDataOff  GuardOn[|span]  GuardOff
 // A window's on turned on without a span follows the window rules (runtime/EventEffects.h): its off command is
 // always there to send.
 namespace AnimationInjector::AnnotationCommands {
@@ -124,6 +124,10 @@ inline std::optional<Parsed> Parse(std::string_view payload) {
         ok = window(EventOp::kArmorOn, 0);
     else if (same(name, "ArmorOff"))
         ok = plain(EventOp::kArmorOff, 0);
+    else if (same(name, "GuardOn"))
+        ok = window(EventOp::kGuardOn, 0);
+    else if (same(name, "GuardOff"))
+        ok = plain(EventOp::kGuardOff, 0);
     else if (same(name, "RotateOn"))
         ok = window(EventOp::kRotateOn, 0);
     else if (same(name, "RotateOff"))

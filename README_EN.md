@@ -1,6 +1,6 @@
 # Animation Injector
 
-**Version 1.2.3** · [한국어](README.md)
+**Version 1.2.4** · [한국어](README.md)
 
 Adding a new animation usually means patching the behavior graph with a tool such as Nemesis or Pandora. Animation Injector is an SKSE framework that skips that step.
 
@@ -39,7 +39,7 @@ Action mods combine these features into actions.
 | Chaining | Move on to the next action on a key press or an event; cancel by moving or by another action. A press before the window opens can be kept from a set time in the clip, and a transition can have a cooldown before it goes again |
 | NPC attacks | Let the vanilla NPC AI pick its next attack inside an action's window (by handing it an animation event), let an NPC pick the next action itself in each window (distance, angle, stamina and chance checks), and let an NPC in combat that is not attacking start an action every few seconds (a gap-closing lunge, say) |
 | Conditions | Play a different action by weapon, movement direction, being in the air, stamina, equipment, race, the previous action, the foot last set down (a stop for each foot), the hit just taken (normal, power attack, blocked and more), a graph variable (a value another mod sets by HKX annotation), the distance to the other actor from the weapon's tip, weather and more |
-| During an action | Invulnerability, stagger resistance, turning, time scale, stamina, magicka and health costs, strikes, firing arrows, spells, ragdoll, sounds, camera shake and more |
+| During an action | Invulnerability, stagger resistance, keeping the guard up (while the block key is held, the block stays up through the animation after a blocked hit), turning, time scale, stamina, magicka and health costs, strikes, firing arrows, spells, ragdoll, sounds, camera shake and more |
 | HKX events | Register features on the animation events any HKX sends (other mods' and vanilla ones too). An HKX annotation `AI.Command\|values` runs at its time with no registration |
 | Pairs | Actions two people do together. Both are lined up in position and facing when it starts, and their positions are corrected when it ends |
 | Carrying | Lift someone, carry them and put them down. How a target swinging under physics moves is set per lift action by a ragdoll file beside the XML (vanilla without one) |
@@ -48,6 +48,7 @@ Action mods combine these features into actions.
 | Body parts | Play on the upper body or one arm while moving. The upper body keeps the clip's pose whatever the legs' tilt and sway, and the whole clip plays while standing. The upper body can face where the camera looks (aiming). Works with charges and transitions |
 | Grip hold | Keep the weapon in a hand where it is at that moment after the action ends (right, left or both hands; third or first person). Sheathing or changing equipment lets go |
 | Attack data | Change an action's attack data (damage multiplier, stagger, power attack, which hand's weapon strikes) from an HKX annotation or a registered event. When OAR swaps the same action's HKX per moveset, a clip that swings the left hand names its own attack data |
+| Scabbard sync | While a clip draws or sheathes a weapon, the scabbard keeps the distance and angle to the weapon that the HKX was made with. Set per animation by the HKX annotation `AI.SheathSyncOn\|scabbard bone\|holding node\|blend` |
 | Locomotion | One file, `Locomotion\Locomotion.xml`: a stop keeps the direction it was moving in (the stop blend no longer sweeps through other directions), and a turn to the opposite way cross-blends from the pose at that moment. Two-handed axes and hammers and unarmed get locomotion trees of their own (their files made at the original files' ground speed and cycle length). Walking and running speeds can be set, with files made at them played apart, not mixed (`<Walk>`, `<Run>`). A start file for the direction can play first as movement begins (`<Start>`). Switching to the opposite way while running sends a turn event (`AI_Turn_RightToLeft`, `AI_Turn_LeftToRight`, and `AI_Turn_ForwardToBack`, `AI_Turn_BackToForward` forward and back) to play a turn action |
 
 Pairs and carrying work in third person only.

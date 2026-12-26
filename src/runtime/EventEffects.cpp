@@ -26,7 +26,7 @@ constexpr float kChainGrace = 1.0f;
 constexpr std::uint32_t kSaveType = 'AIES';        // event effect state spells
 constexpr std::uint32_t kGlobalSaveType = 'AIEG';  // globals set with restore="end", held when saved (0.12.296)
 
-enum class Kind : std::uint8_t { kHide, kState, kTime, kIFrame, kArmor, kRotate, kGlobal, kAttack };
+enum class Kind : std::uint8_t { kHide, kState, kTime, kIFrame, kArmor, kRotate, kGlobal, kAttack, kGuard };
 struct Hold {
     RE::ActorHandle actor;
     Kind kind;
@@ -40,6 +40,7 @@ struct Hold {
     std::uint64_t clip = 0;  // a window the clip that turned it on turns off: it ends with that clip
     bool timed = false;      // a window turned on for a span: `span` is the seconds left (a time scale's real ones)
     float span = 0.0f;
+    bool raised = false;  // kGuard: the graph's guard is up because we put it back
 };
 struct OpenScope {
     RE::ActorHandle actor;
@@ -78,12 +79,26 @@ struct {
     float rate = 0.0f;  // multiplier per real second; 0 = no ease running
     float ease = 0.0f;  // the last timeOn's real seconds, used again to give the time back
 } timeScale;
-std::array<std::atomic<std::uint32_t>, 16> armorSlots{};
+std::array<std::atomic<std::uint32_t>, 16> armorSlots{}, guardSlots{};
 std::unordered_map<std::string, RE::FormID> formCache;  // "plugin|form" -> form id (0 = missing)
 
 const RE::BSFixedString& RotationVariable() {
     static RE::BSFixedString name("bAllowRotation");
     return name;
+}
+// The graph's own "a block is playing": the engine reads it to judge a hit as blocked.
+void SetGuard(RE::Actor* actor, bool up) {
+    static const RE::BSFixedString name("IsBlocking");
+    actor->SetGraphVariableBool(name, up);
+}
+// One frame of a guard: up while the actor wants to block (the player's key, an NPC's own choice), down once it does
+// not. The block graph writes the same variable while it plays, so only what differs is written.
+void HoldGuard(Hold& h, RE::Actor* actor) {
+    const bool wants = actor->AsActorState()->actorState2.wantBlocking != 0;
+    if (wants == actor->IsBlocking() || (!wants && !h.raised)) return;
+    SetGuard(actor, wants);
+    h.raised = wants;
+    logger::debug("[EventEffects] guard {:08X} {}", actor->GetFormID(), wants ? "kept up" : "let down");
 }
 bool Usable(RE::Actor* actor) { return actor && actor->Is3DLoaded() && !actor->IsDead() && !actor->IsInRagdollState(); }
 bool Running(RE::Actor* actor) {
@@ -187,16 +202,21 @@ void PlaySound(const EventFunctionSpec& f, RE::Actor* actor) {
     handle.SetObjectToFollow(node);
     handle.Play();
 }
-void PublishArmor() {
+// The actors with a hold of this kind, for the event hook on any thread.
+void PublishSlots(std::array<std::atomic<std::uint32_t>, 16>& slots, Kind kind) {
     std::size_t slot = 0;
     for (const auto& h : holds)
-        if (h.kind == Kind::kArmor && slot < armorSlots.size()) {
+        if (h.kind == kind && slot < slots.size()) {
             const auto id = h.actor.native_handle();
             bool seen = false;
-            for (std::size_t i = 0; i < slot; ++i) seen |= armorSlots[i].load() == id;
-            if (!seen) armorSlots[slot++].store(id);
+            for (std::size_t i = 0; i < slot; ++i) seen |= slots[i].load() == id;
+            if (!seen) slots[slot++].store(id);
         }
-    for (; slot < armorSlots.size(); ++slot) armorSlots[slot].store(0);
+    for (; slot < slots.size(); ++slot) slots[slot].store(0);
+}
+void PublishHolds() {
+    PublishSlots(armorSlots, Kind::kArmor);
+    PublishSlots(guardSlots, Kind::kGuard);
 }
 bool Holds(RE::ActorHandle actor, Kind kind) {
     return std::any_of(holds.begin(), holds.end(), [&](const Hold& h) { return h.actor == actor && h.kind == kind; });
@@ -295,6 +315,10 @@ void End(const Hold& h) {
             }
         }
         break;
+    case Kind::kGuard:
+        // One we put back up does not outlive its last hold: a block graph that plays by then writes its own again.
+        if (h.raised && actor && actor->Is3DLoaded() && !Holds(h.actor, Kind::kGuard)) SetGuard(actor.get(), false);
+        break;
     case Kind::kAttack:
         // The event's attack data goes with its last hold: the action's own, or the value from before, comes back.
         if (actor && std::none_of(holds.begin(), holds.end(),
@@ -317,7 +341,7 @@ void Release(Pred&& pred, const char* reason) {
             static_cast<int>(h.kind), h.scope, reason);
     }
     if (!std::any_of(holds.begin(), holds.end(), [](const Hold& h) { return h.kind == Kind::kTime; })) RestoreTime();
-    PublishArmor();
+    PublishHolds();
 }
 Hold* Find(RE::ActorHandle actor, Kind kind, Scope scope, RE::FormID spell = 0) {
     const auto it = std::find_if(holds.begin(), holds.end(),
@@ -441,7 +465,7 @@ void RunOn(const EventFunctionSpec& f, const Context& context, RE::Actor* actor,
             Bind(hold, f, context, EventOp::kArmorOff);
             holds.push_back(hold);
         }
-        PublishArmor();
+        PublishHolds();
         break;
     case EventOp::kArmorOff:
         Release([&](const Hold& h) { return h.actor == handle && h.kind == Kind::kArmor; }, "armorOff");
@@ -485,6 +509,18 @@ void RunOn(const EventFunctionSpec& f, const Context& context, RE::Actor* actor,
         break;
     case EventOp::kAttackDataOff:
         Release([&](const Hold& h) { return h.actor == handle && h.kind == Kind::kAttack; }, "attackDataOff");
+        break;
+    case EventOp::kGuardOn: {
+        if (Over(f, context)) break;
+        auto* h = Find(handle, Kind::kGuard, scope);
+        if (!h) h = &holds.emplace_back(Hold{handle, Kind::kGuard, scope});
+        Bind(*h, f, context, EventOp::kGuardOff);
+        HoldGuard(*h, actor);
+        PublishHolds();
+        break;
+    }
+    case EventOp::kGuardOff:
+        Release([&](const Hold& h) { return h.actor == handle && h.kind == Kind::kGuard; }, "guardOff");
         break;
     case EventOp::kCancel: PairFeatures::RequestCancel(handle); break;
     case EventOp::kFireArrow:
@@ -661,8 +697,8 @@ void Update(float delta) {
         Release([&](const Hold& h) { return h.scope == id && !h.untilOff; }, "scope-ended");
         logger::debug("[EventEffects] scope {} closed", id);
     }
-    std::vector<RE::ActorHandle> gone, replaced;
-    for (const auto& h : holds) {
+    std::vector<RE::ActorHandle> gone, replaced, unguarded;
+    for (auto& h : holds) {
         auto actor = h.actor.get();
         if (!Usable(actor.get())) {
             if (std::find(gone.begin(), gone.end(), h.actor) == gone.end()) gone.push_back(h.actor);
@@ -670,19 +706,29 @@ void Update(float delta) {
             WeaponCull::Hide(h.cull, actor.get());
         else if (h.kind == Kind::kAttack && !AttackDataLayer::EventInEffect(actor.get()))
             replaced.push_back(h.actor);
+        else if (h.kind == Kind::kGuard) {
+            if (h.scope && !h.untilOff && !Running(actor.get()))
+                unguarded.push_back(h.actor);
+            else
+                HoldGuard(h, actor.get());
+        }
     }
     for (const auto& handle : gone) Release([&](const Hold& h) { return h.actor == handle; }, "actor-unavailable");
     // Attack data the engine replaced since (a vanilla attack started): that hold is over, nothing is written back.
     for (const auto& handle : replaced)
         Release([&](const Hold& h) { return h.actor == handle && h.kind == Kind::kAttack; }, "attack-data-replaced");
+    for (const auto& handle : unguarded)
+        Release([&](const Hold& h) { return h.actor == handle && h.kind == Kind::kGuard && h.scope && !h.untilOff; },
+            "run-ended");
 }
-bool HyperArmorFor(RE::ActorHandle actor) {
+namespace {
+bool InSlots(const std::array<std::atomic<std::uint32_t>, 16>& slots, RE::ActorHandle actor) {
     const auto id = actor.native_handle();
-    if (!id) return false;
-    for (const auto& slot : armorSlots)
-        if (slot.load() == id) return true;
-    return false;
+    return id && std::any_of(slots.begin(), slots.end(), [&](const auto& slot) { return slot.load() == id; });
 }
+}
+bool HyperArmorFor(RE::ActorHandle actor) { return InSlots(armorSlots, actor); }
+bool GuardFor(RE::ActorHandle actor) { return InSlots(guardSlots, actor); }
 void ResetOnLoad() {
     // Weapon nodes and graph variables belong to the old 3D: forget them. The ghost state is saved with
     // the actor, and time is global: give it back.
@@ -698,7 +744,7 @@ void ResetOnLoad() {
     Strike::ResetOnLoad();
     rotations.clear();
     RestoreTime(true);
-    PublishArmor();
+    PublishHolds();
 }
 void SaveGlobals(SKSE::SerializationInterface* s) {
     std::vector<SavedGlobal> globals;

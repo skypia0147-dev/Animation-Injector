@@ -5,12 +5,12 @@
 // The one executor of event functions: the global event registry (runtime/EventRegistry.h) and a
 // pair's clip-time effects both run them here (docs/계획-전역이벤트등록.md §4.2-4.4).
 //
-// Lasting functions (hide, magic add, timeOn, iframeOn, armorOn, lock, rotateOn) take a hold on the
+// Lasting functions (hide, magic add, timeOn, iframeOn, armorOn, guardOn, lock, rotateOn) take a hold on the
 // target actor. A hold ends by, whichever comes first:
 //   - its off function (show, magic remove, ...) on that actor: ends every hold of that kind there that
 //     an event function took, whichever event or scope took it;
 //   - the end of the run scope it was taken in (below), except a window (iframeOn, armorOn, rotateOn,
-//     timeOn) a registered event turned on while some event is registered to turn it off: that one waits for
+//     timeOn, guardOn) a registered event turned on while some event is registered to turn it off: that one waits for
 //     its off event, through the end of the animation (user decision 11-01);
 //   - for such a window turned on from a clip that sends its off event later itself (runtime/ClipWindows.h):
 //     the end of that clip, when it plays through or is cut short, as a clip range (user decision 11-02);
@@ -18,6 +18,8 @@
 //     span's end, and only that besides its off and the common ends (11-02);
 //   - for attack data (attackDataOn, 1.1.0): the end of the clip that sent it whether or not that clip sends its off,
 //     and the engine's next change of the actor's attack data; it never waits for its off through the scope's end;
+//   - for a guard (guardOn, 1.2.4) taken in a run: as soon as nothing of ours plays on the actor, with no wait for a
+//     chained action, since the engine's own block is back by then or the actor attacks;
 //   - the actor's death, ragdoll or unloaded 3D, or a load / new game.
 // There is no time limit (decision D4). A hold taken outside any run scope lasts until its off
 // function or one of the common ends.
@@ -63,6 +65,8 @@ void EndClips(const std::vector<std::uint64_t>& clips);
 void Update(float delta);
 // Any thread: an armorOn hold ignores stagger (read with the clip windows by the notify hook).
 bool HyperArmorFor(RE::ActorHandle actor);
+// Any thread. True while a guard (guardOn) is held on the actor.
+bool GuardFor(RE::ActorHandle actor);
 
 // Load / new game: forgets every hold (the nodes belong to the old 3D), restores time and the ghost
 // leases. State spells are in the save: see Save / PostLoad.

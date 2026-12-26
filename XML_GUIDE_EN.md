@@ -237,6 +237,7 @@ Numbers written on a registered `<Do>` itself are used when the sending action g
 | `magic` | Magic effect: `action="cast"` casts it once at the actor, `action="add"` keeps it on (a spell that is not an ability or a disease is cast instead), `action="remove"` takes it off (one the actor had too) | `action` `plugin` `form` |
 | `iframeOn` / `iframeOff` | Invulnerability on / off | |
 | `armorOn` / `armorOff` | Stagger resistance on / off | |
+| `guardOn` / `guardOff` | Keep the guard up on / off (1.2.4): while an animation that is not the block's own plays (a block hit reaction and such), the guard stays up as long as the actor keeps blocking (the player holds the block key, an NPC means to block). Letting go of the key drops it at once, and an actor that is not blocking gets no guard from it. An action uses it as `<Do at="0" op="guardOn"/>` too, and it ends with the action when not turned off | |
 | `rotateOn` / `rotateOff` | Allow turning / stop it | |
 | `cost` | Resource cost (health never its last point) | `stamina` `magicka` `health`; the registry's `measure="percent"`: percent of the maximum |
 | `shake` | Camera shake (player) | `strength` `duration` |
@@ -256,7 +257,7 @@ Numbers written on a registered `<Do>` itself are used when the sending action g
 | `attackDataOff` | End the changed attack data: back to the action's `attack=` (or the value from before) | |
 | `graphSet` | Write a graph variable (1.2.0): a variable registered in `<VariableRegistry>`, as the type it is registered with (a bool is true when not 0, int, float). It stays in the graph until written again and is kept in the save. Use it for a mod's own state that an OAR condition (`CompareValues` on a graph variable) reads, with no esp or spell. The value is the registry's and an action's `<EventValues>` does not change it | `name`, `value` |
 
-A feature that stays on (hiding, invulnerability and such) ends when its pair (`show`, `iframeOff`, ...) comes or when the actions that follow have all ended. But `iframeOn`, `armorOn`, `rotateOn` and `timeOn` turned on by a registered event, while some event is registered with their pair, stay on until that event comes, even after the animation ends (they end on death, ragdoll or a load). But when the HKX that sent the on event also sends the off event later, it works as a range: it ends when the off event comes or when that HKX ends or is cut short. This holds for our actions and for any other mod's or vanilla HKX alike. A registered on function with a `duration` (seconds, 0~60) ends when that time is up; an off event before then ends it then, and it lasts its time even when the HKX ends or is cut short (real seconds for a time scale, game time for the others).
+A feature that stays on (hiding, invulnerability and such) ends when its pair (`show`, `iframeOff`, ...) comes or when the actions that follow have all ended. But `iframeOn`, `armorOn`, `rotateOn`, `timeOn` and `guardOn` turned on by a registered event, while some event is registered with their pair, stay on until that event comes, even after the animation ends (they end on death, ragdoll or a load). But when the HKX that sent the on event also sends the off event later, it works as a range: it ends when the off event comes or when that HKX ends or is cut short. This holds for our actions and for any other mod's or vanilla HKX alike. A registered on function with a `duration` (seconds, 0~60) ends when that time is up; an off event before then ends it then, and it lasts its time even when the HKX ends or is cut short (real seconds for a time scale, game time for the others).
 
 A feature run by an event can be held back with a `delay` (seconds) value (not firing an arrow). In a pair's `<Do at>`, `target="initiator|receiver|both|player"` says whom it applies to.
 
@@ -301,6 +302,7 @@ An HKX annotation `AI.Command|value|value` runs a feature at its time with no re
 |---|---|
 | `AI.IFrameOn[\|span]` / `AI.IFrameOff` | Invulnerability on / off |
 | `AI.ArmorOn[\|span]` / `AI.ArmorOff` | Stagger resistance on / off |
+| `AI.GuardOn[\|span]` / `AI.GuardOff` | Keep the guard up on / off (1.2.4) |
 | `AI.RotateOn[\|span]` / `AI.RotateOff` | Allow turning on / off |
 | `AI.TimeOn\|factor\|ease[\|span]` / `AI.TimeOff` | Time scale (player). Factor 0.05~5, ease 0~2 real seconds |
 | `AI.Hide` / `AI.Show` | Hide / show the weapons |
@@ -318,6 +320,15 @@ An HKX annotation `AI.Command|value|value` runs a feature at its time with no re
 | `AI.GripRelease\|hand\|view` | End a grip hold |
 | `AI.AttackDataOn\|name` | Change the attack data (add `\|seconds` after the name to end it after that time) |
 | `AI.AttackDataOff` | End the changed attack data |
+| `AI.SheathSyncOn\|scabbard bone\|holding node\|blend` / `AI.SheathSyncOff\|blend` | Scabbard sync on / off (1.2.4, below) |
+
+**Scabbard sync**: while a clip draws or sheathes a weapon, the scabbard keeps the distance and angle to the weapon that the HKX was made with, whatever the character's body and skeleton. The scabbard follows the right hand's weapon. Example: `AI.SheathSyncOn|WeaponBack|WeaponBackDefault|0.15` … `AI.SheathSyncOff|0.25`
+
+- Scabbard bone: `WeaponBack` (greatsword, battleaxe) · `WeaponSword` · `WeaponDagger` · `WeaponAxe` · `WeaponMace`.
+- Holding node: the scabbard moves only while the user's hangs at this node. It is the XPMSSE node's name without `MOV ` (`WeaponBackDefault`, `WeaponBackSWP`, `WeaponSwordDefault` and so on), so a user who chose another style keeps their scabbard where it is. Empty (`AI.SheathSyncOn|WeaponBack||0.15`) means wherever it hangs. A skeleton without `MOV ` nodes counts as `<scabbard bone>Default`.
+- Blend: 0 to 5 seconds, the time taken between the scabbard's own place and the synced one.
+- Times are read from the clip, not from events. Turn it on only while the weapon is in the hand: for a draw from the start (0 s) until the tip has left the scabbard, for a sheathe from the start until just before `weaponSheathe`. Without an off annotation it lasts to the end of the clip.
+- While a blend with another animation holds the hand away from this clip's pose, the scabbard does not follow. Only place and angle are matched, not size. No XML is needed.
 
 A strike has no command for its many settings; register it on an event. An on command ends by the rules above; an off command can always be sent, so without one it stays on until death, ragdoll or a load. Commands and registered events are one feature (`AI.IFrameOff` also ends invulnerability a registered event turned on).
 

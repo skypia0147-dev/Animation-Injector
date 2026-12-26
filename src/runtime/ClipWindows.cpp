@@ -20,6 +20,8 @@ int WindowOf(EventOp op, bool& on) {
     case EventOp::kTimeOff: on = false; return 3;
     case EventOp::kAttackDataOn: on = true; return 4;
     case EventOp::kAttackDataOff: on = false; return 4;
+    case EventOp::kGuardOn: on = true; return 5;
+    case EventOp::kGuardOff: on = false; return 5;
     default: return -1;
     }
 }

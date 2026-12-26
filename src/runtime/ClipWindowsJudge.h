@@ -10,8 +10,8 @@
 // with an event that turns it off later in the same clip, makes the window last only as long as that clip, as a clip
 // range does. Pure, for the tests; runtime/ClipWindows.h applies it to the playing clips.
 namespace AnimationInjector::ClipWindowsJudge {
-// The windows: damage immunity, hyper armor, rotation, time scale, attack data.
-constexpr std::size_t kWindows = 5;
+// The windows: damage immunity, hyper armor, rotation, time scale, attack data, guard.
+constexpr std::size_t kWindows = 6;
 // Windows that end with the clip that turned them on even when it sends no off (1.1.0): attack data belongs to the
 // swing its clip plays, so the clip owns it from its on alone.
 constexpr std::uint8_t kEndsWithClip = 1u << 4;

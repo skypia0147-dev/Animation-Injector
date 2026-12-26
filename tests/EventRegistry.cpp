@@ -321,6 +321,22 @@ int main() {
                     "a graph variable set writes the registry's value with the action's delay");
             }
         }
+        {
+            // guardOn (1.2.4): an ordinary action's clip time, a registered event with a span, and its off.
+            const auto g =
+                Parse("<EventRegistry><Event name='Up'><Do op='guardOn' duration='1.5'/></Event></EventRegistry>"
+                      "<Action id='A' clip='a.hkx'><Do at='0' op='guardOn'/><Do at='0.6' op='guardOff'/>"
+                      "</Action>");
+            Check(g.events.size() == 1 && g.events[0].functions[0].op == EventOp::kGuardOn &&
+                      g.events[0].functions[0].span == 1.5f && WindowOn(EventOp::kGuardOn),
+                "a registered guard and its span");
+            const auto& timed = g.actions[0].pairFeatures.timed;
+            Check(timed.size() == 2 && timed[0].function.op == EventOp::kGuardOn && timed[0].at == 0.0f &&
+                      timed[1].function.op == EventOp::kGuardOff,
+                "a guard over a part of a clip");
+            Check(Rejected("<Action id='A' clip='a.hkx'><Do at='0' op='guardOn' duration='1'/></Action>"),
+                "a guard's span is the registry's");
+        }
         Check(Rejected("<EventRegistry><Event name='X'><Do op='graphSet' value='1'/></Event></EventRegistry>"),
             "a graph variable set needs a name");
         Check(Rejected("<EventRegistry><Event name='X'><Do op='graphSet' name='a.b' value='1'/></Event>"
@@ -729,12 +745,14 @@ int main() {
             };
             Check(op("IFrameOn", EventOp::kIFrameOn) && op("iframeoff", EventOp::kIFrameOff) &&
                       op("ArmorOn", EventOp::kArmorOn) && op("ArmorOff", EventOp::kArmorOff) &&
+                      op("GuardOn", EventOp::kGuardOn) && op("guardoff", EventOp::kGuardOff) &&
                       op("RotateOn", EventOp::kRotateOn) && op("RotateOff", EventOp::kRotateOff) &&
                       op("TimeOff", EventOp::kTimeOff) && op("Hide", EventOp::kHide) && op("Show", EventOp::kShow) &&
                       op("StopVelocity", EventOp::kStopVelocity) && op("CancelPair", EventOp::kCancel),
                 "the commands without values");
             Check(Parse("IFrameOn")->span == 0.0f && Parse("IFrameOn|0.3")->span == 0.3f &&
-                      Parse("ArmorOn|60")->span == 60.0f && Parse("RotateOn|0")->span == 0.0f,
+                      Parse("ArmorOn|60")->span == 60.0f && Parse("RotateOn|0")->span == 0.0f &&
+                      Parse("GuardOn|1.5")->span == 1.5f && !Parse("GuardOff|1"),
                 "a window's on takes an optional span");
             const auto time = Parse("TimeOn|0.3|0.15|1.5");
             Check(time && time->op == EventOp::kTimeOn && time->factor == 0.3f && time->ease == 0.15f &&

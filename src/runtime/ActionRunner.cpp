@@ -1103,11 +1103,10 @@ void ActionRunner::PostCancelWatch(float a_delta) {
     // This watcher belongs to a previous ordinary action. A new action or
     // paired session owns its own cleanup; never write its driven flag.
     PairedSession::Ticket ticket;
-    const bool transferred =
-        FurnitureOwns() || PairedSession::TryGetTicket(_owner, ticket) ||
-        Actions::FindRunner(p, [&](int action, ActionRunner& r) {
-            return action != _idx && r.GetState() != State::kIdle;
-        });
+    const bool transferred = FurnitureOwns() || PairedSession::TryGetTicket(_owner, ticket) ||
+                             Actions::FindRunner(p, [&](int action, ActionRunner& r) {
+                                 return action != _idx && r.GetState() != State::kIdle;
+                             });
     if (transferred) {
         _postCancelTimer = 0.0f;
         _postCancelTick = 0.0f;

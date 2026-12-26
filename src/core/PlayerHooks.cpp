@@ -96,6 +96,14 @@ struct Notify {
         // core/PairEntry); an event is at most one of them.
         const auto fullBody = FullBodyEntry::BeforeNotify(actor, a_event);
         const bool entry = fullBody.sent ? fullBody.accepted : PairEntry::BeforeNotify(actor, a_event).accepted;
+        // A block let go while its guard is held (guardOn): the block graph fades for about 0.2s and keeps the guard
+        // up meanwhile. Its own instant stop first, so the guard is down with the key; a graph without that event, or
+        // the magic block, still gets the plain one.
+        static const RE::BSFixedString blockStop{"blockStop"}, blockStopInstant{"blockStopInstant"};
+        if (a_event == blockStop && EventEffects::GuardFor(actor->GetHandle())) {
+            const bool instant = func(a_this, blockStopInstant);
+            logger::debug("[EventEffects] guard {:08X} let go, instant stop accepted={}", actor->GetFormID(), instant);
+        }
         const bool accepted = func(a_this, a_event) || entry;
         const bool queued = Actions::CommitEventTrigger(captured);
         if (!captured.empty() && spdlog::should_log(spdlog::level::debug))

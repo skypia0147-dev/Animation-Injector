@@ -2,6 +2,7 @@
 #include "runtime/ClipWindows.h"
 #include "runtime/ClipWindowsJudge.h"
 #include "runtime/EventEffects.h"
+#include "runtime/SheathSpec.h"
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -28,6 +29,7 @@ double Now() { return std::chrono::duration<double>(std::chrono::steady_clock::n
 void Observe(RE::Actor* actor, const RE::BSFixedString& payload) {
     if (!actor) return;
     const std::string_view text = payload.c_str() ? payload.c_str() : "";
+    if (SheathSpec::IsCommand(text)) return;  // read from the clip with its time (core/SheathSync.h)
     const auto parsed = Parse(text);
     if (!parsed) {
         std::lock_guard lock(reportedMutex);

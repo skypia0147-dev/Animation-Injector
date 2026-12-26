@@ -63,6 +63,11 @@ enum class EventOp : std::uint8_t {
     // (value 0 = false), int or float. Kept by the graph (and the save) until the next write: a mod's own state an
     // Open Animation Replacer condition reads, with no plugin file and no spell.
     kGraphSet,
+    // A block the actor holds stays up through an animation that is not the block's own (1.2.4), until kGuardOff:
+    // the engine's block ends as soon as such an animation has taken the graph over, while the key is still down.
+    // It never raises a guard the actor does not hold.
+    kGuardOn,
+    kGuardOff,
 };
 // The actors a function changes. A registered event's function changes its sender (kSender, 0.12.273). A pair's
 // clip-time effect names a role (0.12.275): kInitiator started the pair, kReceiver is the actor it was started on
@@ -87,7 +92,7 @@ struct EventFunctionSpec {
     float strength = 1.0f, duration = 0.5f;  // kShake (an annotation's own numbers: AI.CamShake)
     float factor = 1.0f;                     // kTimeOn
     float ease = 0.0f;                       // kTimeOn: real seconds to reach `factor`, and back when it ends
-    // A window's on (iframeOn, armorOn, rotateOn, timeOn; 11-02): seconds it stays on, then it ends; 0 = until its
+    // A window's on (iframeOn, armorOn, rotateOn, timeOn, guardOn; 11-02): seconds it stays on, then it ends; 0 = until its
     // off. Game seconds, a time scale's real ones. The registry's, as what it acts with.
     float span = 0.0f;
     float arrowDamage = 1.0f;  // kFireArrow: multiplier on a full draw's damage (percent / 100)
@@ -116,7 +121,7 @@ struct EventFunctionSpec {
 // A window's on function: the ones that may stay on for a span.
 constexpr bool WindowOn(EventOp op) {
     return op == EventOp::kIFrameOn || op == EventOp::kArmorOn || op == EventOp::kRotateOn || op == EventOp::kTimeOn ||
-           op == EventOp::kAttackDataOn;
+           op == EventOp::kAttackDataOn || op == EventOp::kGuardOn;
 }
 // Ops that run only with an action's numbers (0.12.281): skipped, and logged, when the sender's action gives none.
 constexpr bool NeedsValues(EventOp op) { return op == EventOp::kCost || op == EventOp::kTimeOn; }

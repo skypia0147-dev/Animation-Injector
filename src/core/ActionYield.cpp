@@ -126,8 +126,7 @@ bool Deferred(RE::Actor* actor, const RE::BSFixedString& event, const std::vecto
     if (block && !BlockInTime()) return false;
     // The events are the third-person graph's: in first person no dodge would play in the action's place (12-13:
     // Dodge - MCO's event moves nobody there). The block is in both graphs.
-    if (event != stagger && !block && !furniture && actor->IsPlayerRef() &&
-        ViewGuard::Current() == CameraView::kFirst)
+    if (event != stagger && !block && !furniture && actor->IsPlayerRef() && ViewGuard::Current() == CameraView::kFirst)
         return false;
     if (auto* runner = Actions::RunnerFor(actor, action, false)) runner->YieldTo(event);
     return false;

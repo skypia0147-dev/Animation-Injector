@@ -8,6 +8,7 @@
 #include "runtime/PairFeatures.h"
 #include "core/ClipHooks.h"
 #include "core/AimPitch.h"
+#include "core/SheathSync.h"
 #include "core/SyncPointFix.h"
 #include "core/GaitSplit.h"
 #include "core/NodeFactory.h"
@@ -131,6 +132,9 @@ struct Activate {
         // Any clip that sends a registered window's on and off events owns that window (11-02).
         if (auto* ac = a_this->animationControl.get(); ac && ac->binding && ac->binding->animation.get())
             ClipWindows::Activated(a_this, ac->binding->animation.get(), ActorForContext(a_ctx));
+        // AI.SheathSyncOn / Off (core/SheathSync.h).
+        if (auto* ac = a_this->animationControl.get(); ac && ac->binding)
+            SheathSync::OnClipActivated(a_this, a_ctx, ac->binding->animation.get());
         // A part layer's clip (body=, core/UpperLayer.h): its length, for the runner's exit time.
         if (auto* ac = a_this->animationControl.get(); ac && ac->binding && ac->binding->animation.get())
             UpperLayer::OnClipActivated(a_this, ac->binding->animation.get());
@@ -220,6 +224,7 @@ struct Deactivate {
         GaitSplit::OnClipDeactivated(a_this);
         LocomotionStart::OnClipDeactivated(a_this);
         AimPitch::OnClipDeactivated(a_this);
+        SheathSync::OnClipDeactivated(a_this);
         int action = -1, variant = -1;
         if (!Actions::FindClip(a_this->name.c_str(), action, variant)) return;
         if (Actions::Spec(action).paired.enabled) return;

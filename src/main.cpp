@@ -2,6 +2,7 @@
 #include "core/NodeIdRenumber.h"
 #include "core/PairRootScale.h"
 #include "core/AimPitch.h"
+#include "core/SheathSync.h"
 #include "core/CarryPoseLock.h"
 #include "core/PairRootRuntime.h"
 #include "core/NativePairEnd.h"
@@ -123,6 +124,7 @@ void EndSession() {
     GripHold::ReleaseAll();
     LocomotionDrive::ResetOnLoad();
     AimPitch::ResetOnLoad();
+    SheathSync::ResetOnLoad();
     ActionHistory::ResetOnLoad();
     HitHistory::ResetOnLoad();
     EventHistory::ResetOnLoad();
@@ -242,6 +244,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
             CarryHold::Install();
             PairInputGate::Install();
             MotionHook::Install();  // Install outside the AMR hook.
+            SheathSync::Install();  // AI.SheathSyncOn / Off: the scabbard follows the weapon as the clip has them.
             LogTrampolineUse();     // The last hook that takes trampoline space is in.
             AnimData::TryRegister("kDataLoaded");
             // Observe release input before the ordinary sink can start a carry.
