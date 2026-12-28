@@ -105,6 +105,10 @@ target_include_directories(AnimationInjectorPairedRigTests PRIVATE src)
 # Compile the real link state machine against deterministic actor/engine doubles.
 add_executable(AnimationInjectorLinkTests EXCLUDE_FROM_ALL tests/ActionLinks.cpp src/runtime/ActionLinks.cpp src/runtime/HeldKeys.cpp src/runtime/PressKinds.cpp)
 target_include_directories(AnimationInjectorLinkTests PRIVATE tests/link_stubs src)
+# The header other plugins copy (api/), included before and after <Windows.h>.
+add_executable(AnimationInjectorApiHeaderTests EXCLUDE_FROM_ALL tests/PluginApiHeader.cpp)
+add_executable(AnimationInjectorApiHeaderWindowsTests EXCLUDE_FROM_ALL tests/PluginApiHeader.cpp)
+target_compile_definitions(AnimationInjectorApiHeaderWindowsTests PRIVATE AI_WINDOWS_FIRST)
 
 option(CommonLibSSE_POSH_GENERATION "Generate .posh.d.ts type definition file" OFF)
 option(CommonLibSSE_TESTING "Build tests" OFF)

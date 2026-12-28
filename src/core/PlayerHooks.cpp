@@ -5,6 +5,7 @@
 #include "core/LocomotionDrive.h"
 #include "core/PairEntry.h"
 #include "core/PlayerHooks.h"
+#include "api/PluginAPI.h"
 #include "runtime/EventHistory.h"
 #include "runtime/EventEffects.h"
 #include "runtime/ActionRegistry.h"
@@ -69,7 +70,8 @@ struct Notify {
         // The graph's answer cannot tell a real SprintStop from the one Papyrus
         // DisablePlayerControls sends to a standing player (both are refused); the sprint flag
         // captured here can, and the start flow reads it through its 'sprinting' test.
-        const auto captured = Actions::CaptureEventTrigger(actor, a_event);
+        const auto receipt = PluginAPI::Open(actor, a_event);  // an NPC's event another plugin hears of, else null
+        const auto captured = Actions::CaptureEventTrigger(actor, a_event, receipt);
         // A blocked event is kept from the vanilla graph only: a start, a transition and an event QTE on it still
         // hear it (10-29: a start on blockHitStart that blocked it played nothing, its trigger swallowed with the
         // vanilla block hit).
@@ -77,20 +79,23 @@ struct Notify {
             // The vanilla attack of this event never plays: the attack data the engine writes for it goes.
             AttackDataLayer::NoteKept(actor);
             Actions::CommitEventTrigger(captured);
-            ActionLinks::ObserveEvent(actor->GetHandle(), a_event);
+            ActionLinks::ObserveEvent(actor->GetHandle(), a_event, receipt);
             EventRegistry::ObserveSent(actor, a_event);
             return true;
         }
         // A lower action's moveStop: kept from the graph below (runtime/MoveHold.h), heard as a blocked event is.
         if (LowerMotion::KeepsMoveEvent(actor->GetFormID(), a_event)) {
             Actions::CommitEventTrigger(captured);
-            ActionLinks::ObserveEvent(actor->GetHandle(), a_event);
+            ActionLinks::ObserveEvent(actor->GetHandle(), a_event, receipt);
             EventRegistry::ObserveSent(actor, a_event);
             return true;
         }
         // Another mod's dodge or the player's stagger during an action of ours: the action ends first
         // (core/ActionYield.h).
-        if (ActionYield::Deferred(actor, a_event, captured)) return true;
+        if (ActionYield::Deferred(actor, a_event, captured)) {
+            if (receipt) receipt->Discard();  // sent again on the main thread, with a receipt of its own
+            return true;
+        }
         Actions::NoteNpcRequest(actor, a_event);
         // A full-body or paired entry event first sends its shared root entry (core/FullBodyEntry,
         // core/PairEntry); an event is at most one of them.
@@ -104,12 +109,14 @@ struct Notify {
             const bool instant = func(a_this, blockStopInstant);
             logger::debug("[EventEffects] guard {:08X} let go, instant stop accepted={}", actor->GetFormID(), instant);
         }
-        const bool accepted = func(a_this, a_event) || entry;
+        const bool graph = func(a_this, a_event);
+        if (receipt) receipt->Vanilla(graph);
+        const bool accepted = graph || entry;
         const bool queued = Actions::CommitEventTrigger(captured);
         if (!captured.empty() && spdlog::should_log(spdlog::level::debug))
             logger::debug("[TriggerSource] sent actor={:08X} event='{}' graphAccepted={} queued={} sprinting={} from{}",
                 actor->GetFormID(), a_event.c_str(), accepted, queued, captured.front().sprinting, CallerChain());
-        ActionLinks::ObserveEvent(actor->GetHandle(), a_event);
+        ActionLinks::ObserveEvent(actor->GetHandle(), a_event, receipt);
         // An event QTE hears the request too (the engine's Ragdoll is only ever sent in).
         EventRegistry::ObserveSent(actor, a_event);
         return queued || accepted;

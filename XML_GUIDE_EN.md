@@ -492,6 +492,31 @@ One attack data sets together whether it is a power attack (the power attack sta
 - The vanilla AI's attacks still come: event starts and transitions take them as before.
 - An event that starts an action arriving while that action is leaving (past its Exit, blending out) no longer goes to the vanilla graph from 1.1.0: the start waits and plays once the action is gone (up to a second). Before, the event reached the vanilla graph and a vanilla attack played.
 
+## Hearing what became of an NPC's attack event (API)
+
+1.2.4. When an SKSE plugin sends an NPC an event such as `attackStart`, the runtime can tell it what became of that event. NPCs only, never the player. Copy the one file `api/AnimationInjectorAPI.h` from the source repository (its address is in `SOURCE.txt`) into the plugin (MIT). There is nothing to link, and the XML stays as it is.
+
+```cpp
+void OnResult(const AnimationInjectorAPI::Result& r, void*) {
+    // r.outcome: kStarted, kBuffered or kDropped (r.reason says why)
+}
+// kPostLoad or later
+if (auto* api = AnimationInjectorAPI::Request()) api->AddListener(&OnResult, nullptr);
+// Main thread: the same id comes back in OnResult
+const auto id = api->Send(npc, "attackStart");
+```
+
+| Outcome | Meaning |
+|---|---|
+| `kStarted` | Taken. `action` is the action that started, `from` the one it was chained from |
+| `kBuffered` | Kept. The transition window is not open yet, or the action before is still leaving. Exactly one `kStarted` or `kDropped` follows |
+| `kDropped` | Dropped: too early, the window closed, the conditions do not hold, a cooldown, another attack went first, the action it waited in was interrupted, the graph refused it, or a save was loaded |
+
+- Events from other plugins and from the vanilla AI are told too (`source`), and so are the attacks an NPC chose itself through `on="npc"` and `combat="npc"` (`kSelf`).
+- The event name must match the XML exactly. A power attack is `attackPowerStartInPlace`, for example, not `attackPowerStart`. `Send` returns 0 when no start or transition of that NPC listens to the name.
+- `vanilla` is 1 when the vanilla graph took the event too, so a vanilla attack may play.
+- A transition that follows by itself as an action ends (`on="end"`) is not told.
+
 ## Upper body or one arm while moving (body)
 
 With `body` an `<Action>` plays on the upper body or one arm only; the legs keep the locomotion, so **the player walks and runs freely while it plays** (drinking a potion, crossed arms, a wave). Third person only.

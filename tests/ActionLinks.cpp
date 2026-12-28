@@ -49,6 +49,192 @@ void Release() {
     ActionLinks::End({1}, 0);
     ActionLinks::Update(0.21f);
 }
+// What an NPC's events became (runtime/Receipts.h): each is told started or dropped exactly once, whatever path ends it.
+void TestReceipts() {
+    using namespace Receipts;
+    SetListening(true);
+    Take();
+    const RE::BSFixedString light("attackStart"), power("attackPowerStartInPlace"), open("Open"), close("Close");
+    // Attack (0) -> A (1) on attackStart in the window [Open, Close], kept from 0.2 s on; -> B (2) on the power event.
+    const auto begin = [&](float time) {
+        Setup("", false);
+        RE::actors[1].combat = true;
+        RE::actors[1].runtime.currentCombatTarget = {2};
+        auto& links = specs[0].links;
+        links.assign(2, {});
+        links[0].action = "A";
+        links[0].event = "attackStart";
+        links[1].action = "B";
+        links[1].event = "attackPowerStartInPlace";
+        for (auto& l : links) {
+            l.openEvent = "Open";
+            l.closeEvent = "Close";
+            l.openAt = l.closeAt = -1;
+            l.bufferFrom = 0.2f;
+        }
+        ActionLinks::Begin({1}, 0, false, false);
+        ActionLinks::ObserveTime({1}, 0, time);
+        Take();
+    };
+    const auto send = [&](const RE::BSFixedString& event) {
+        const auto slip = Open(1, event.value, Source::kEvent);
+        ActionLinks::ObserveEvent({1}, event, slip);
+        return slip->Id();
+    };
+    const auto update = [] { ActionLinks::Update(0.01f); };
+    const auto is = [](const Record& r, std::uint64_t id, Outcome outcome, Reason reason = Reason::kNone) {
+        return r.id == id && r.outcome == outcome && r.reason == reason;
+    };
+    // Two outcomes of one frame may come in either order: each is there, once.
+    const auto once = [&](const std::vector<Record>& all, std::uint64_t of, Outcome outcome, Reason reason) {
+        return std::count_if(all.begin(), all.end(),
+                   [&](const Record& r) { return r.id == of && r.outcome != Outcome::kBuffered; }) == 1 &&
+               std::any_of(all.begin(), all.end(), [&](const Record& r) { return is(r, of, outcome, reason); });
+    };
+    // Kept, then started as the window opens.
+    begin(0.3f);
+    auto id = send(light);
+    update();
+    auto told = Take();
+    assert(told.size() == 1 && is(told[0], id, Outcome::kBuffered) && told[0].npc == 1);
+    Tick(0.25f);
+    ActionLinks::ObserveEvent({1}, open);
+    update();
+    told = Take();
+    assert(told.size() == 1 && is(told[0], id, Outcome::kStarted) && told[0].action == 1 && told[0].from == 0);
+    assert(told[0].waited > 0.24f && told[0].waited < 0.26f && told[0].event == "attackStart");
+    // In the open window: started at once, never kept.
+    begin(0.3f);
+    ActionLinks::ObserveEvent({1}, open);
+    id = send(light);
+    update();
+    told = Take();
+    assert(told.size() == 1 && is(told[0], id, Outcome::kStarted));
+    // Too early, after the window, and kept until it closed.
+    begin(0.1f);
+    id = send(light);
+    told = Take();
+    assert(told.size() == 1 && is(told[0], id, Outcome::kDropped, Reason::kTooEarly));
+    ActionLinks::ObserveEvent({1}, close);
+    id = send(light);
+    told = Take();
+    assert(told.size() == 1 && is(told[0], id, Outcome::kDropped, Reason::kWindowClosed));
+    begin(0.3f);
+    id = send(light);
+    ActionLinks::ObserveEvent({1}, close);
+    told = Take();
+    assert(told.size() == 2 && is(told[1], id, Outcome::kDropped, Reason::kWindowClosed));
+    // The same event again takes the first one's place; an event the graph gives back (no receipt) does not.
+    begin(0.3f);
+    id = send(light);
+    const auto second = send(light);
+    ActionLinks::ObserveEvent({1}, light);
+    ActionLinks::ObserveEvent({1}, open);
+    update();
+    told = Take();
+    assert(told.size() == 4 && is(told[0], id, Outcome::kBuffered));
+    assert(is(told[1], id, Outcome::kDropped, Reason::kReplaced));
+    assert(is(told[2], second, Outcome::kBuffered) && is(told[3], second, Outcome::kStarted));
+    // Another transition goes first: what waited in the source's other windows was replaced.
+    begin(0.3f);
+    specs[0].links[1].openEvent = "PowerOpen";
+    ActionLinks::Begin({1}, 0, false, false);
+    ActionLinks::ObserveTime({1}, 0, 0.3f);
+    id = send(power);
+    const auto first = send(light);
+    ActionLinks::ObserveEvent({1}, open);
+    update();
+    ActionLinks::End({1}, 0);
+    told = Take();
+    assert(told.size() == 4 && once(told, first, Outcome::kStarted, Reason::kNone));
+    assert(once(told, id, Outcome::kDropped, Reason::kReplaced));
+    // Conditions, a graph that refuses, the action ending, the NPC cancelled, a load.
+    begin(0.3f);
+    ActionLinks::ObserveEvent({1}, open);
+    Actions::flowSelection = -1;
+    id = send(light);
+    update();
+    told = Take();
+    assert(told.size() == 1 && is(told[0], id, Outcome::kDropped, Reason::kConditions));
+    begin(0.3f);
+    ActionLinks::ObserveEvent({1}, open);
+    runners[1][1].accept = false;
+    specs[0].clips = specs[1].clips = {0};
+    id = send(light);
+    update();
+    told = Take();
+    assert(told.size() == 1 && is(told[0], id, Outcome::kDropped, Reason::kRefused));
+    begin(0.3f);
+    id = send(light);
+    ActionLinks::End({1}, 0);
+    told = Take();
+    assert(told.size() == 2 && is(told[1], id, Outcome::kDropped, Reason::kInterrupted));
+    begin(0.3f);
+    id = send(light);
+    ActionLinks::Cancel({1});
+    told = Take();
+    assert(told.size() == 2 && is(told[1], id, Outcome::kDropped, Reason::kInterrupted));
+    begin(0.3f);
+    id = send(light);
+    {
+        const ResetScope reset;
+        ActionLinks::ResetOnLoad();
+    }
+    told = Take();
+    assert(told.size() == 2 && is(told[1], id, Outcome::kDropped, Reason::kReset));
+    // A cooldown.
+    begin(0.3f);
+    specs[0].links[0].cooldown = 5.0f;
+    ActionLinks::Begin({1}, 0, false, false);
+    ActionLinks::ObserveEvent({1}, open);
+    send(light);
+    update();
+    ActionLinks::Begin({1}, 0, false, false);
+    ActionLinks::ObserveEvent({1}, open);
+    Take();
+    id = send(light);
+    update();
+    told = Take();
+    assert(told.size() == 1 && is(told[0], id, Outcome::kDropped, Reason::kCooldown));
+    // The NPC's own choice (on="npc") goes as the window opens: told as its own, and what waited was replaced.
+    begin(0.3f);
+    {
+        ActionLinkSpec own;
+        own.action = "A";
+        own.onNpc = true;
+        own.openEvent = "Open";
+        own.openAt = own.closeAt = -1;
+        specs[0].links[1].openEvent = "PowerOpen";
+        specs[0].links.push_back(own);
+    }
+    ActionLinks::Begin({1}, 0, false, false);
+    ActionLinks::ObserveTime({1}, 0, 0.3f);
+    id = send(power);
+    ActionLinks::ObserveEvent({1}, open);
+    update();
+    ActionLinks::End({1}, 0);
+    told = Take();
+    assert(told.size() == 3 && is(told[0], id, Outcome::kBuffered));
+    assert(std::any_of(told.begin(), told.end(), [](const Record& r) {
+        return r.outcome == Outcome::kStarted && r.source == Source::kSelf && r.event.empty();
+    }));
+    assert(once(told, id, Outcome::kDropped, Reason::kReplaced));
+    // Its choice that starts nothing, an event nothing listens to, and an ending transition: nothing is told.
+    begin(0.3f);
+    send(RE::BSFixedString("moveStart"));
+    specs[0].links[0].end = true;
+    ActionLinks::Begin({1}, 0, false, false);
+    ActionLinks::ObserveTime({1}, 0, 0.3f);
+    send(light);
+    Receipts::Open(1, {}, Source::kSelf);
+    ActionLinks::ObserveEvent({1}, open);
+    update();
+    assert(Take().empty());
+    // Without a listener there are no receipts, but a sender still gets its id.
+    SetListening(false);
+    assert(!Receipts::Open(1, "attackStart", Source::kEvent) && Receipts::Open(1, "attackStart", Source::kSend));
+    assert(Take().empty());
+}
 int main() {
     Setup("", false);
     specs[0].links[0].action = "OtherPair";
@@ -972,5 +1158,6 @@ int main() {
         runners[1][0].leaving = true;
         assert(!ActionLinks::ClaimsEvent({1}, RE::BSFixedString("attackStart")));
     }
+    TestReceipts();
     std::cout << "Production ActionLinks scenarios passed\n";
 }

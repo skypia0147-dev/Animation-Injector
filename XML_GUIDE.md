@@ -493,6 +493,31 @@ HKX 주석에 `AI.명령|값|값`을 넣으면 등록 없이 그 시각에 기�
 - 바닐라 AI의 공격은 그대로 옵니다. 이벤트 시작과 전환이 예전처럼 받습니다.
 - 동작이 끝나 빠져나가는 중(Exit가 지나 블렌드 중)에 그 동작을 시작하는 이벤트가 오면, 1.1.0부터는 바닐라 그래프로 보내지 않고 기다렸다가 빠져나간 뒤 시작합니다(최대 1초). 그전에는 그 이벤트가 바닐라 그래프로 가서 바닐라 공격이 나왔습니다.
 
+## NPC 공격 신호의 결과를 다른 플러그인에서 받기 (API)
+
+1.2.4. SKSE 플러그인이 NPC에게 `attackStart` 같은 이벤트를 보냈을 때, 그 신호가 어떻게 됐는지 알려 줍니다. NPC만 다루고 플레이어는 알리지 않습니다. 소스 저장소(주소는 `SOURCE.txt`)의 `api/AnimationInjectorAPI.h` 한 파일을 플러그인에 넣으면 되고(MIT), 따로 링크할 것은 없습니다. XML은 바꾸지 않아도 됩니다.
+
+```cpp
+void OnResult(const AnimationInjectorAPI::Result& r, void*) {
+    // r.outcome: kStarted(시작), kBuffered(대기), kDropped(버림, 이유는 r.reason)
+}
+// kPostLoad 이후
+if (auto* api = AnimationInjectorAPI::Request()) api->AddListener(&OnResult, nullptr);
+// 메인 스레드: 같은 번호가 OnResult로 돌아옴
+const auto id = api->Send(npc, "attackStart");
+```
+
+| 결과 | 뜻 |
+|---|---|
+| `kStarted` | 받아들임. `action`이 시작한 동작, `from`이 이어지기 전 동작 |
+| `kBuffered` | 대기시킴. 전환 창이 아직 안 열렸거나 앞 동작이 빠져나가는 중. 뒤에 `kStarted`나 `kDropped`가 반드시 한 번 옴 |
+| `kDropped` | 버림. 너무 이름, 창이 닫힘, 조건이 안 맞음, 쿨다운, 다른 공격이 먼저 나감, 대기하던 동작이 끊김, 그래프가 거부, 세이브 불러옴 중 하나 |
+
+- 다른 플러그인이나 바닐라 AI가 보낸 신호도 `source`로 구분해 알리고, NPC가 `on="npc"`·`combat="npc"`로 스스로 고른 공격은 `kSelf`로 알립니다.
+- 이벤트 이름은 XML에 적힌 것과 정확히 같아야 합니다. 예를 들어 파워어택은 `attackPowerStart`가 아니라 `attackPowerStartInPlace`입니다. 그 NPC에게 그 이름을 듣는 시작이나 전환이 없으면 `Send`가 0을 돌려줍니다.
+- `vanilla`가 1이면 바닐라 그래프도 그 이벤트를 받은 것이라, 바닐라 공격이 나올 수 있습니다.
+- `on="end"`처럼 동작이 끝나 저절로 이어지는 전환은 알리지 않습니다.
+
 ## 이동하면서 상체·팔만 (body)
 
 `<Action>`에 `body`를 쓰면 그 동작은 상체나 한쪽 팔에만 재생되고, 다리는 이동 애니메이션 그대로라 **재생하는 동안 자유롭게 걷고 달릴 수 있습니다**(물약 마시기, 팔짱, 손 흔들기 같은 연출). 3인칭에서만 재생합니다.

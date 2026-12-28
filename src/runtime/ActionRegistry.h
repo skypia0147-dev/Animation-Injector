@@ -1,4 +1,5 @@
 #pragma once
+#include "runtime/Receipts.h"
 #include "runtime/ConditionValues.h"
 #include "PCH.h"
 #include "runtime/ActionSpec.h"
@@ -101,14 +102,18 @@ struct CapturedTrigger {
     // Seconds it has waited for an action of the actor to finish leaving (1.1.0: a start asked while one blends out
     // plays once it is gone, within a second).
     float age = 0.0f;
+    Receipts::Slip receipt;  // an NPC's event another plugin hears of (runtime/Receipts.h), or null
 };
-std::vector<CapturedTrigger> CaptureEventTrigger(RE::Actor* actor, const RE::BSFixedString& event);
+std::vector<CapturedTrigger> CaptureEventTrigger(
+    RE::Actor* actor, const RE::BSFixedString& event, const Receipts::Slip& receipt = {});
 bool CommitEventTrigger(const std::vector<CapturedTrigger>& captured);
 bool QueueEventTrigger(RE::Actor* actor, const RE::BSFixedString& event);
 // A start asked by the runtime for an NPC (a combat start, runtime/NpcDecision.h, 1.1.0): queued as an event start is,
 // its conditions read with `target` as the partner on the next update. Main thread.
 void QueueStart(RE::Actor* actor, int action, RE::ActorHandle target);
 void ResetEventTriggers();
+// An event some start or transition of the declarations names. Any thread.
+bool ListensTo(const RE::BSFixedString& event);
 // An NPC's graph is asked for an event: its move cancel may end the action on it (runtime/NpcMoveCancel.h).
 void NoteNpcRequest(RE::Actor* actor, const RE::BSFixedString& event);
 // 클립 이름 → (액션, 변형). 우리 클립이 아니면 false

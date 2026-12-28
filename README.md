@@ -72,6 +72,8 @@ Animation Injector는 바닐라 비헤이비어 그래프를 그대로 두고 �
 
 XML을 직접 쓰려면 `XML_GUIDE.md`를 보세요.
 
+SKSE 플러그인에서는 NPC에게 보낸 공격 신호가 받아들여졌는지, 대기 중인지, 버려졌는지를 헤더 파일 하나로 받아 볼 수 있습니다(`XML_GUIDE.md`의 API 절).
+
 ## 설정
 
 `SKSE/Plugins/AnimationInjector.ini`에서 바꿉니다. [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352)가 있으면 게임 안의 `Animation Injector > Settings`에서도 바꿀 수 있고, 바꾼 값은 INI에 저장됩니다. INI를 직접 고쳤거나 `*`가 붙은 항목을 바꿨으면 게임을 다시 시작해야 적용됩니다.

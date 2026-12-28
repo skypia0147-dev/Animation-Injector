@@ -9,6 +9,7 @@
 #include "runtime/InputSink.h"
 #include "runtime/EventHistory.h"
 #include "runtime/ActionRegistry.h"
+#include "api/PluginAPI.h"
 #include "runtime/DefaultExits.h"
 #include "runtime/ClipPresence.h"
 #include "runtime/LowerMotion.h"
@@ -23,6 +24,7 @@
 #include "core/AirControl.h"
 #include "core/SpaceProbe.h"
 #include "Settings.h"
+#include <unordered_set>
 #include <mutex>
 #include "runtime/PairedSession.h"
 #include "runtime/Carry.h"
@@ -573,25 +575,42 @@ void DrainTriggers(float delta) {
     }
     for (auto& w : leavingWait) {
         w.age += delta;
-        if (std::none_of(queued.begin(), queued.end(),
-                [&](const TriggerRequest& r) { return r.actor == w.actor && r.action == w.action; }))
+        const auto again = std::find_if(queued.begin(), queued.end(),
+            [&](const TriggerRequest& r) { return r.actor == w.actor && r.action == w.action; });
+        if (again == queued.end())
             queued.insert(queued.begin(), w);
+        else if (again->receipt)
+            Receipts::Note(w.receipt, Receipts::Reason::kReplaced);
+        else
+            again->receipt = w.receipt;
     }
     leavingWait.clear();
-    for (auto item : queued)
-        if (auto actor = item.actor.get(); actor && actor->Is3DLoaded() && !actor->IsDead()) {
+    std::vector<RE::ActorHandle> started;  // actors an action started for in this drain
+    for (auto& request : queued)
+        // Moved out: its receipt ends with it, so what became of it is told in the order it happened.
+        if (auto item = std::move(request); auto actor = item.actor.get()) {
+            if (!actor->Is3DLoaded() || actor->IsDead()) continue;
+            const auto missed = [&](const ActionRunner* origin) {
+                Receipts::Note(item.receipt, std::find(started.begin(), started.end(), item.actor) != started.end()
+                                                 ? Receipts::Reason::kReplaced
+                                             : origin && origin->CoolingDown() ? Receipts::Reason::kCooldown
+                                                                               : Receipts::Reason::kConditions);
+            };
             // The action the start plays is still leaving (its exit sent, its clip blending out; 1.1.0): the start
             // plays once it is gone (an NPC asks for its next attack as the clip ends), for up to a second. Another
             // action leaving does not hold it: the graph goes from that one's exit as before.
             const auto wait = [&](int action) {
                 auto* runner = RunnerFor(actor.get(), action, false);
                 if (!runner || !runner->Leaving()) return false;
-                if (item.age < 1.0f)
+                if (item.age < 1.0f) {
+                    Receipts::Buffered(item.receipt);
                     leavingWait.push_back(item);
-                else
+                } else {
+                    Receipts::Note(item.receipt, Receipts::Reason::kConditions);
                     logger::debug(
                         "[EventTrigger] action='{}' actor={:08X} dropped: it was still leaving after a second",
                         g_specs[action].id, actor->GetFormID());
+                }
                 return true;
             };
             if (wait(item.action)) continue;
@@ -605,19 +624,28 @@ void DrainTriggers(float delta) {
                 // The action its conditions pick is the one still leaving (1.2.3): it waits as a start that names its
                 // action does. It was dropped, and a target hit as it got up took no stagger (12-25).
                 item.action = origin;
-                if (!g_specs[origin].paired.enabled)
-                    wait(ResolveFlow(
-                        actor.get(), origin, item.target, !g_specs[origin].suppress.events.empty(), &request));
+                const bool waits =
+                    !g_specs[origin].paired.enabled && wait(ResolveFlow(actor.get(), origin, item.target,
+                                                           !g_specs[origin].suppress.events.empty(), &request));
+                if (!waits) missed(RunnerFor(actor.get(), origin, false));
                 continue;
             }
             const auto& spec = g_specs[item.action];
             if (auto* runner = RunnerFor(actor.get(), item.action, true)) {
-                if (spec.paired.enabled && !runner->ValidPairedTarget(item.target)) continue;
+                if (spec.paired.enabled && !runner->ValidPairedTarget(item.target)) {
+                    missed(runner);
+                    continue;
+                }
                 if (!spec.paired.enabled) runner->SprintedAtRequest(item.sprinting);  // read by Request below
                 const bool accepted =
                     spec.paired.enabled ? runner->RequestPaired(item.target) : runner->Request(origin);
                 logger::debug("[EventTrigger] action='{}' event='{}' actor={:08X} paired={} accepted={}", spec.id,
                     spec.trigger.onEvent, actor->GetFormID(), spec.paired.enabled, accepted);
+                if (accepted) {
+                    started.push_back(item.actor);
+                    Receipts::Started(item.receipt, item.action);
+                } else
+                    Receipts::Note(item.receipt, Receipts::Reason::kRefused);
             }
         }
 }
@@ -680,6 +708,28 @@ const EventTriggerTable& EventTriggers() {
         return t;
     }();
     return table;
+}
+
+// Every event a start or a transition names, interned like the triggers' (ListensTo).
+struct ListenedEvents {
+    std::vector<RE::BSFixedString> names;
+    std::unordered_set<const char*> texts;
+};
+const ListenedEvents& Listened() {
+    static const ListenedEvents events = [] {
+        ListenedEvents e;
+        const auto add = [&](const std::string& name) {
+            if (name.empty()) return;
+            RE::BSFixedString text{name.c_str()};
+            if (e.texts.insert(text.c_str()).second) e.names.push_back(std::move(text));
+        };
+        for (const auto& spec : g_specs) {
+            add(spec.trigger.onEvent);
+            for (const auto& link : spec.links) add(link.event);
+        }
+        return e;
+    }();
+    return events;
 }
 
 void BindPlayer() {
@@ -829,6 +879,7 @@ struct
         if (!a_player || !a_player->Is3DLoaded() || !ui || ui->GameIsPaused()) return;
         Carry::Sample();
         PairRootRuntime::Sample(a_delta, false);
+        Receipts::Tick(a_delta);
         // Apply worker-thread clip results first so a finished runner can accept new triggers.
         DrainCallbacks();
         AttackDataLayer::DrainKept();  // before a queued start sets its own
@@ -856,6 +907,7 @@ struct
         InputSink::Get()->Tick(a_delta);                    // press kinds: a wait ends, a late game press goes out
         HeldKeys::Get().SetMoveDirection(MoveDirection());  // on="move" transitions
         ActionLinks::Update(a_delta);
+        PluginAPI::Deliver();  // every start and transition of this frame is decided
         Carry::Update(a_delta);
         PairRootRuntime::Sample(a_delta, true);
         NativePairEnd::Update(a_delta);
@@ -987,7 +1039,14 @@ void OnAnimEventFrom(RE::Actor* a_actor, const RE::BSFixedString& a_tag) {
     }
 }
 
-std::vector<CapturedTrigger> CaptureEventTrigger(RE::Actor* actor, const RE::BSFixedString& event) {
+bool ListensTo(const RE::BSFixedString& event) {
+    if (event.empty()) return false;
+    EnsureLoaded();
+    return Listened().texts.contains(event.c_str());
+}
+
+std::vector<CapturedTrigger> CaptureEventTrigger(
+    RE::Actor* actor, const RE::BSFixedString& event, const Receipts::Slip& receipt) {
     EnsureLoaded();
     std::vector<CapturedTrigger> captured;
     if (!actor || !event.c_str()) return captured;
@@ -1005,6 +1064,7 @@ std::vector<CapturedTrigger> CaptureEventTrigger(RE::Actor* actor, const RE::BSF
     const auto handle = actor->GetHandle();
     const auto* state = actor->AsActorState();
     const bool sprinting = state && state->IsSprinting();
+    Receipts::Offer(receipt);
     for (const std::size_t i : found->second) {
         const auto& t = table.triggers[i];
         RE::ActorHandle target;
@@ -1012,12 +1072,13 @@ std::vector<CapturedTrigger> CaptureEventTrigger(RE::Actor* actor, const RE::BSF
             target = actor->GetActorRuntimeData().currentCombatTarget;
             if (!target) {
                 logger::warn("[EventTrigger] action='{}' has no combat target; request rejected", g_specs[t.action].id);
+                Receipts::Note(receipt, Receipts::Reason::kConditions);
                 continue;
             }
             logger::debug("[EventTrigger] captured target action='{}' actor={:08X} targetHandle={:08X}",
                 g_specs[t.action].id, actor->GetFormID(), target.native_handle());
         }
-        captured.push_back({handle, t.action, target, sprinting});
+        captured.push_back({handle, t.action, target, sprinting, 0.0f, receipt});
     }
     return captured;
 }
@@ -1027,15 +1088,18 @@ bool CommitEventTrigger(const std::vector<CapturedTrigger>& captured) {
     bool matched = false;
     std::lock_guard lock(triggerMutex);
     for (const auto& c : captured) {
-        if (std::any_of(triggerQueue.begin(), triggerQueue.end(),
-                [&](const TriggerRequest& r) { return r.actor == c.actor && r.action == c.action; })) {
+        if (const auto same = std::find_if(triggerQueue.begin(), triggerQueue.end(),
+                [&](const TriggerRequest& r) { return r.actor == c.actor && r.action == c.action; });
+            same != triggerQueue.end()) {
+            Receipts::Replace(same->receipt, c.receipt);
             matched = true;
             continue;
         }
         if (triggerQueue.size() < 64) {
             triggerQueue.push_back(c);
             matched = true;
-        }
+        } else
+            Receipts::Note(c.receipt, Receipts::Reason::kRefused);
     }
     return matched;
 }
@@ -1045,7 +1109,8 @@ bool QueueEventTrigger(RE::Actor* actor, const RE::BSFixedString& event) {
 }
 void QueueStart(RE::Actor* actor, int action, RE::ActorHandle target) {
     if (!actor || action < 0 || action >= Count()) return;
-    CommitEventTrigger({{actor->GetHandle(), action, target, false}});
+    CommitEventTrigger({{actor->GetHandle(), action, target, false, 0.0f,
+        Receipts::Open(actor->GetFormID(), {}, Receipts::Source::kSelf)}});
 }
 void ResetEventTriggers() {
     std::lock_guard lock(triggerMutex);
@@ -1242,6 +1307,7 @@ void BeforeGameLoad() {
 }
 
 void OnGameLoad() {
+    const Receipts::ResetScope reset;
     ViewGuard::OnGameLoad();
     NativePairAlignment::Reset();
     Carry::OnGameLoad();

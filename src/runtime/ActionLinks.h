@@ -2,11 +2,13 @@
 #include "PCH.h"
 #include "runtime/GameControls.h"
 #include "runtime/HeldKeys.h"
+#include "runtime/Receipts.h"
 #include "runtime/PressKinds.h"
 namespace AnimationInjector::ActionLinks {
 void Begin(RE::ActorHandle actor, int action, bool paired, bool player, RE::ActorHandle partner = {});
 void End(RE::ActorHandle actor, int action);
-void ObserveEvent(RE::ActorHandle actor, const RE::BSFixedString& event);
+// `receipt`: an event sent to an NPC that another plugin hears of (runtime/Receipts.h); the window that takes it holds it.
+void ObserveEvent(RE::ActorHandle actor, const RE::BSFixedString& event, const Receipts::Slip& receipt = {});
 void ObserveTime(RE::ActorHandle actor, int action, float time, float duration = 0.0f);
 // Claim Connect keys for the whole source lifetime, including key-up events. `control` is the game control the
 // press stands for (0.12.292): a transition on a control matches it from any device. `taken` = an open window took

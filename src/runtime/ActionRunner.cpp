@@ -1612,6 +1612,9 @@ void ActionRunner::ResetOnLoad() {
     RestoreSlots();
     if (_state != State::kIdle) {
         if (auto* p = Owner()) p->NotifyAnimationGraph(Fixed(Spec().events.exit));  // 보낸 진입은 반드시 닫는다
+        // Its transitions go too (1.2.4): an NPC unloaded during its action kept them, and they claimed its attack
+        // events once it was back.
+        ActionLinks::End(_owner, _idx);
     }
     SetAnimationDriven(false, true);
     _state = State::kIdle;

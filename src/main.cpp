@@ -41,6 +41,7 @@
 #include "ui/QteMenu.h"
 #include "ui/SettingsMenu.h"
 #include "runtime/ActionRegistry.h"
+#include "runtime/Receipts.h"
 #include "runtime/PairStartControl.h"
 #include "runtime/MainThread.h"
 #include "runtime/InputSink.h"
@@ -113,6 +114,7 @@ void BeginStartupRecord() {
 // target, head tracking and its start control, and every per-session table is dropped.
 void EndSession() {
     using namespace AnimationInjector;
+    const Receipts::ResetScope reset;
     Actions::BeforeGameLoad();
     ActionLinks::ResetOnLoad();
     PairFeatures::End(PairedSession::ReadStatus().ticket, false);

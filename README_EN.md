@@ -72,6 +72,8 @@ Actions are defined in XML files, written by hand or made in Animation Injector 
 
 To write the XML by hand, see `XML_GUIDE_EN.md`.
 
+An SKSE plugin can hear whether an attack event sent to an NPC was taken, kept or dropped, with one header file (see the API section of `XML_GUIDE_EN.md`).
+
 ## Settings
 
 Set in `SKSE/Plugins/AnimationInjector.ini`. With [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352) installed they can also be changed in game under `Animation Injector > Settings`, which saves them to the INI. An INI edited by hand, or a change to an entry marked `*`, applies after restarting the game.

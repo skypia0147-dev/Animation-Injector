@@ -88,6 +88,7 @@ public:
     State GetState() const noexcept { return _state; }
     bool IsActive() const noexcept { return _state == State::kActive; }
     // Its exit or recovery was sent and its clip still blends out: nothing can leave it by a transition.
+    bool CoolingDown() const { return _cooldown > 0.0f; }
     bool Leaving() const noexcept { return _state == State::kExiting; }
     // Its Rotate window has bAllowRotation true right now.
     bool RotationWindowOn() const noexcept { return _state != State::kIdle && _rotateOn; }

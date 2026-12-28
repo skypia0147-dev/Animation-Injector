@@ -25,6 +25,13 @@ struct Window {
     int pressDirection = -1;  // a tap, double or hold took it: the direction of its first press
     int index = -1;           // its link in the source's spec (a cooldown's key, 1.1.0)
     bool npcAsked = false;    // on="npc" (1.1.0): its checks were read since the window opened
+    Receipts::Slip receipt;   // of the event that pressed it (runtime/Receipts.h)
+    // The press is gone, for this reason.
+    void Unpress(Receipts::Reason reason) {
+        pressed = false;
+        Receipts::Note(receipt, reason);
+        receipt.reset();
+    }
 };
 // One key of a source that has tap, double or hold transitions: its presses are told apart as a start's are.
 struct KeyPress {
@@ -74,6 +81,7 @@ struct Pending {
     std::vector<RouteEvent> routes;
     int link = -1;          // the source's link it came from (1.1.0)
     float cooldown = 0.0f;  // that link's cooldown, started once it goes
+    Receipts::Slip receipt;
 };
 // Transitions on cooldown (1.1.0): an actor took this link of this source, and may again once `clock` reaches `until`.
 struct Cooldown {
@@ -341,7 +349,8 @@ void ObserveTime(RE::ActorHandle actor, int action, float time, float duration) 
             // A loop's clip time went back to its start (moving charge, 10-30): its windows open and close again.
             if (time + 1e-4f < e.time)
                 for (auto& w : e.windows) {
-                    w.closed = w.pressed = w.npcAsked = false;
+                    w.Unpress(Receipts::Reason::kWindowClosed);
+                    w.closed = w.npcAsked = false;
                     w.opened = OpenFromStart(w.spec);
                     w.moveBuffered = -1;
                 }
@@ -349,19 +358,35 @@ void ObserveTime(RE::ActorHandle actor, int action, float time, float duration) 
             if (std::isfinite(duration) && duration > 0) e.duration = duration;
         }
 }
-void ObserveEvent(RE::ActorHandle actor, const RE::BSFixedString& event) {
+void ObserveEvent(RE::ActorHandle actor, const RE::BSFixedString& event, const Receipts::Slip& receipt) {
     std::lock_guard lock(mutex);
     for (auto& e : entries)
         if (e.actor == actor || (actor && e.paired && e.partner == actor))
             for (auto& w : e.windows) {
                 if (!w.spec.closeEvent.empty() && event == w.close) {
                     w.closed = true;
-                    w.pressed = false;
+                    w.Unpress(Receipts::Reason::kWindowClosed);
                 }
                 if (!w.spec.openEvent.empty() && event == w.open && !w.closed) w.opened = true;
-                if (!w.spec.event.empty() && event == w.event && !w.closed && (w.opened || Buffers(e, w)))
-                    w.pressed = true;
+                if (w.spec.event.empty() || event != w.event) continue;
+                const bool takes = !w.closed && (w.opened || Buffers(e, w));
+                if (takes) w.pressed = true;
+                // An ending transition starts no action: there is nothing to tell of it.
+                if (!receipt || w.spec.end) continue;
+                Receipts::Offer(receipt);
+                if (!takes) {
+                    Receipts::Note(receipt, w.closed ? Receipts::Reason::kWindowClosed : Receipts::Reason::kTooEarly);
+                    continue;
+                }
+                Receipts::Replace(w.receipt, receipt);
+                if (!w.opened) Receipts::Buffered(receipt);
             }
+    // The transition it asks for already goes: its destination waits for the source to finish.
+    if (receipt && std::any_of(pending.begin(), pending.end(),
+                       [&](const Pending& p) { return p.actor == actor && !p.event.empty() && event == p.event; })) {
+        Receipts::Offer(receipt);
+        Receipts::Note(receipt, Receipts::Reason::kReplaced);
+    }
 }
 bool ClaimsEvent(RE::ActorHandle actor, const RE::BSFixedString& event) {
     if (!actor || event.empty()) return false;
@@ -485,7 +510,7 @@ void Update(float delta) {
                                         : w.spec.closeAt;
                 if (w.spec.closeAt >= 0 && close >= 0 && e.time >= close) {
                     w.closed = true;
-                    w.pressed = false;
+                    w.Unpress(Receipts::Reason::kWindowClosed);
                 }
                 const float open = w.spec.openRelativeToEnd
                                        ? (e.duration > 0 ? std::max(0.0f, e.duration - w.spec.openAt) : -1.0f)
@@ -514,7 +539,7 @@ void Update(float delta) {
                 if (w.opened && !w.closed && w.pressed) {
                     // Taken again too soon (cooldown, 1.1.0): the press goes nowhere.
                     if (w.spec.cooldown > 0 && CoolingDown(e.actor, e.action, w.index, clock)) {
-                        w.pressed = false;
+                        w.Unpress(Receipts::Reason::kCooldown);
                         continue;
                     }
                     Pending item{e.actor, e.action, w.target, e.paired};
@@ -537,7 +562,8 @@ void Update(float delta) {
                     item.airEnter = w.airEnter;
                     item.routes = w.routes;
                     item.explicitBlend = w.spec.blend >= 0;
-                    starts.push_back(item);
+                    item.receipt = std::exchange(w.receipt, {});
+                    starts.push_back(std::move(item));
                     w.pressed = false;
                     break;
                 }
@@ -581,14 +607,42 @@ void Update(float delta) {
                 Actions::Spec(item.source).id, item.link, Actions::Spec(item.target).id,
                 selected >= 0 ? "goes" : "checks do not hold");
             if (selected < 0) continue;
+            item.receipt = Receipts::Open(actor->GetFormID(), {}, Receipts::Source::kSelf);
             starts.push_back(std::move(item));
             break;
         }
     }
-    for (auto item : starts)
-        if (auto actor = item.actor.get(); actor && actor->Is3DLoaded()) {
+    for (auto& start : starts)
+        // Moved out: its receipt ends with it, so what became of it is told in the order it happened.
+        if (auto item = std::move(start); auto actor = item.actor.get()) {
+            if (!actor->Is3DLoaded()) continue;
             // An end or forced-release transition that does not go ends its source (runtime/HeldKeys.h).
             bool handled = false;
+            // What became of its event, and of those that still wait in the source's other windows once it goes
+            // (their windows may end with the source below, so their receipts are held here).
+            bool asked = false;  // the destination was asked for: a refusal is the graph's
+            bool waits = false;  // the destination starts once the source has finished (below)
+            struct Told {
+                const Pending& item;
+                const bool &handled, &asked, &waits;
+                std::vector<Receipts::Slip> others;
+                ~Told() {
+                    if (!handled)
+                        Receipts::Note(
+                            item.receipt, asked ? Receipts::Reason::kRefused : Receipts::Reason::kConditions);
+                    else if (!waits && !item.end)
+                        Receipts::Started(item.receipt, item.target, item.source);
+                    if (handled)
+                        for (const auto& other : others) Receipts::Note(other, Receipts::Reason::kReplaced);
+                }
+            } told{item, handled, asked, waits, {}};
+            {
+                std::lock_guard lock(mutex);
+                for (const auto& e : entries)
+                    if (e.actor == item.actor && e.action == item.source)
+                        for (const auto& w : e.windows)
+                            if (w.receipt && w.receipt != item.receipt) told.others.push_back(w.receipt);
+            }
             struct ExitOnFail {
                 const Pending& item;
                 RE::Actor* actor;
@@ -695,9 +749,11 @@ void Update(float delta) {
                         auto* source = Actions::RunnerFor(actor.get(), item.source, false);
                         if (!source || !source->ExitForLink()) continue;
                     }
+                    asked = true;
                     handled = PartRunner::Link(actor.get(), item.source, item.target);
                 } else {
                     auto* destination = Actions::RunnerFor(actor.get(), item.target, true);
+                    asked = true;
                     handled = destination && destination->Request();
                     if (handled) {
                         const float blend = Actions::Spec(item.target).enterBlend;
@@ -715,8 +771,10 @@ void Update(float delta) {
                 auto* runner = Actions::RunnerFor(actor.get(), item.source, false);
                 if (item.onMove && Actions::Spec(item.source).loop.enabled)
                     handled = true;
-                else
+                else {
+                    asked = true;
                     handled = runner && runner->RestartLinked(item.enter, item.airEnter);
+                }
                 continue;
             }
             auto* destination = Actions::RunnerFor(actor.get(), item.target, true);
@@ -730,6 +788,7 @@ void Update(float delta) {
             if (!item.paired && !Actions::Spec(item.target).paired.enabled &&
                 Actions::Spec(item.source).clips.size() == 1 && Actions::Spec(item.target).clips.size() == 1) {
                 auto* source = Actions::RunnerFor(actor.get(), item.source, false);
+                asked = true;
                 const bool accepted = source && destination->RequestLinked(*source, item.enter, item.airEnter);
                 logger::debug("[DirectLink] actor={:08X} from={} to={} requested={}", actor->GetFormID(), item.source,
                     item.target, accepted);
@@ -742,7 +801,7 @@ void Update(float delta) {
                     if (entry.actor == item.actor && entry.action == item.source)
                         for (auto& window : entry.windows) {
                             window.closed = true;
-                            window.pressed = false;
+                            window.Unpress(Receipts::Reason::kReplaced);
                         }
             }
             // Paired -> ordinary links transfer in this update. The previous sync
@@ -777,11 +836,13 @@ void Update(float delta) {
                 accepted = runner->ExitForLink();
             logger::debug("[Connect] actor={:08X} '{}' -> '{}' transitionRequested={}", actor->GetFormID(),
                 Actions::Spec(item.source).id, Actions::Spec(item.target).id, accepted);
-            handled = accepted;
+            asked = true;
+            handled = waits = accepted;
             if (accepted) waiting.push_back(item);
         }
     std::vector<Pending> remaining;
-    for (auto item : waiting) {
+    for (auto& next : waiting) {
+        auto item = std::move(next);
         item.age += delta;
         auto actor = item.actor.get();
         if (!actor || !actor->Is3DLoaded() || actor->IsDead() || actor->IsInRagdollState() || item.age > 8) continue;
@@ -803,6 +864,7 @@ void Update(float delta) {
                     actor->GetGraphVariableBool(Driven(), driven) && !driven;
         }
         if (!ready) {
+            Receipts::Buffered(item.receipt);
             remaining.push_back(item);
             continue;
         }
@@ -810,6 +872,7 @@ void Update(float delta) {
             const int selected =
                 Actions::ResolveFlow(actor.get(), item.flow, item.partner, false, &item.conditionRequest);
             if (selected < 0) {
+                Receipts::Note(item.receipt, Receipts::Reason::kConditions);
                 logger::debug("[Connect] recheck actor={:08X} flow='{}' result=stop age={:.3f}", actor->GetFormID(),
                     Actions::Spec(item.flow).id, item.age);
                 continue;
@@ -818,8 +881,10 @@ void Update(float delta) {
                 // Bound graph transition events and paired ordinary handoffs
                 // cannot be retargeted after their source has been released.
                 if (item.partnerTarget >= 0 || item.enter != RE::BSFixedString{} ||
-                    item.airEnter != RE::BSFixedString{})
+                    item.airEnter != RE::BSFixedString{}) {
+                    Receipts::Note(item.receipt, Receipts::Reason::kConditions);
                     continue;
+                }
                 logger::debug("[Connect] recheck actor={:08X} previous='{}' selected='{}' partner={:08X} age={:.3f}",
                     actor->GetFormID(), Actions::Spec(item.target).id, Actions::Spec(selected).id,
                     item.partner.get() ? item.partner.get()->GetFormID() : 0, item.age);
@@ -830,6 +895,10 @@ void Update(float delta) {
         const bool accepted = runner && (runner->Spec().paired.enabled ? (runner->ValidPairedTarget(item.partner) &&
                                                                              runner->RequestPaired(item.partner))
                                                                        : runner->Request());
+        if (accepted)
+            Receipts::Started(item.receipt, item.target, item.source);
+        else
+            Receipts::Note(item.receipt, Receipts::Reason::kRefused);
         logger::debug("[Connect] target='{}' accepted={} transitionTime={:.3f}", Actions::Spec(item.target).id,
             accepted, item.age);
     }

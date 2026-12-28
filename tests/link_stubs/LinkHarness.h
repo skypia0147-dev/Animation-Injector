@@ -9,6 +9,7 @@
 #include <vector>
 #include "runtime/PairFeatureSpec.h"
 #include "runtime/HeldKeys.h"
+#include "runtime/Receipts.h"
 
 namespace logger {
 template<class... Args>
@@ -67,7 +68,7 @@ namespace ActionLinks {
 void Begin(RE::ActorHandle, int, bool, bool, RE::ActorHandle = {});
 void End(RE::ActorHandle, int);
 void ObserveTime(RE::ActorHandle, int, float, float = 0);
-void ObserveEvent(RE::ActorHandle, const RE::BSFixedString&);
+void ObserveEvent(RE::ActorHandle, const RE::BSFixedString&, const Receipts::Slip& = {});
 struct InputResult {
     bool claimed = false, taken = false, kept = false;
 };
@@ -85,6 +86,7 @@ void DropPress(HeldKeys::Key);
 bool ClaimsEvent(RE::ActorHandle, const RE::BSFixedString&);
 void Update(float);
 void ResetOnLoad();
+void Cancel(RE::ActorHandle);
 bool HasPendingTransition(RE::ActorHandle);
 bool RequestHandoff(RE::ActorHandle, int, int);
 bool ReachedEnd(RE::ActorHandle, int);
