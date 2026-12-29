@@ -1,5 +1,6 @@
 #include "runtime/PartRunner.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/UpperLayer.h"
 #include "runtime/ActionLinks.h"
 #include "runtime/ActionRegistry.h"
@@ -889,11 +890,10 @@ int Queued(RE::Actor* actor, int layer) {
 
 void Install() {
     REL::Relocation<std::uintptr_t> handler{RE::VTABLE_SprintHandler[0]};
-    SprintButton::func = handler.write_vfunc(
-        REL::VersionShift(0x04, RE::PlayerInputHandler::kAE1799AddedVFuncCount, SKSE::RUNTIME_SSE_1_7_99),
-        SprintButton::thunk);
-    HookWatch::NoteSlot("PartRunner SprintButton", handler,
-        REL::VersionShift(0x04, RE::PlayerInputHandler::kAE1799AddedVFuncCount, SKSE::RUNTIME_SSE_1_7_99));
+    const auto button =
+        REL::VersionShift(0x04, RE::PlayerInputHandler::kAE1799AddedVFuncCount, SKSE::RUNTIME_SSE_1_7_99);
+    HookWrite::Slot(handler, button, SprintButton::thunk, SprintButton::func);
+    HookWatch::NoteSlot("PartRunner SprintButton", handler, button);
     logger::info("[Part] sprint button hook installed");
 }
 

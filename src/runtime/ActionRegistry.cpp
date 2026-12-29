@@ -1,5 +1,6 @@
 #include "core/PairRootRuntime.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/NativePairAlignment.h"
 #include "core/NativePairEnd.h"
 #include "core/PairRootScale.h"
@@ -1277,13 +1278,13 @@ void ResendOnMain(RE::Actor* a_actor, const RE::BSFixedString& a_event) {
 
 void InstallHooks() {
     REL::Relocation<std::uintptr_t> vtbl{RE::VTABLE_PlayerCharacter[0]};
-    PlayerUpdateHook::func = vtbl.write_vfunc(0xAD, PlayerUpdateHook::thunk);
+    HookWrite::Slot(vtbl, 0xAD, PlayerUpdateHook::thunk, PlayerUpdateHook::func);
     HookWatch::NoteSlot("ActionRegistry PlayerUpdateHook", vtbl, 0xAD);
     REL::Relocation<std::uintptr_t> pcSink{RE::VTABLE_PlayerCharacter[2]};
     REL::Relocation<std::uintptr_t> npcSink{RE::VTABLE_Character[2]};
-    AnimEventHook<RE::PlayerCharacter>::func = pcSink.write_vfunc(0x1, AnimEventHook<RE::PlayerCharacter>::thunk);
+    HookWrite::Slot(pcSink, 0x1, AnimEventHook<RE::PlayerCharacter>::thunk, AnimEventHook<RE::PlayerCharacter>::func);
     HookWatch::NoteSlot("ActionRegistry AnimEventHook<PlayerCharacter>", pcSink, 0x1);
-    AnimEventHook<RE::Character>::func = npcSink.write_vfunc(0x1, AnimEventHook<RE::Character>::thunk);
+    HookWrite::Slot(npcSink, 0x1, AnimEventHook<RE::Character>::thunk, AnimEventHook<RE::Character>::func);
     HookWatch::NoteSlot("ActionRegistry AnimEventHook<Character>", npcSink, 0x1);
     logger::info("[Actions] hooks installed (PlayerCharacter::Update, anim event sink PC/NPC)");
 }

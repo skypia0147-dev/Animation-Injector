@@ -1,5 +1,6 @@
 #include "core/LocomotionDrive.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/BlenderLayout.h"
 #include "core/ClipHooks.h"
 #include "core/NodeFactory.h"
@@ -546,9 +547,9 @@ bool RebindLadderAxis(RE::hkbBehaviorGraph* graph, RE::hkbNode* ladder, const ch
 void Install() {
     REL::Relocation<std::uintptr_t> character{RE::VTABLE_Character[0]};
     REL::Relocation<std::uintptr_t> player{RE::VTABLE_PlayerCharacter[0]};
-    UpdateAnimation::func = character.write_vfunc(0xAD, UpdateAnimation::thunk);
+    HookWrite::Slot(character, 0xAD, UpdateAnimation::thunk, UpdateAnimation::func);
     HookWatch::NoteSlot("LocomotionDrive UpdateAnimation", character, 0xAD);
-    PlayerUpdateAnimation::func = player.write_vfunc(0x7D, PlayerUpdateAnimation::thunk);
+    HookWrite::Slot(player, 0x7D, PlayerUpdateAnimation::thunk, PlayerUpdateAnimation::func);
     HookWatch::NoteSlot("LocomotionDrive PlayerUpdateAnimation", player, 0x7D);
     logger::info("[Locomotion] per-actor hook installed (Character::Update, PlayerCharacter::UpdateAnimation)");
 }

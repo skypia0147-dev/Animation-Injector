@@ -2,6 +2,7 @@
 #include "core/CallSite.h"
 #include "core/ClipHooks.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/PoseTrackBones.h"
 #include "runtime/PairedRig.h"
 #include "runtime/SheathSpec.h"
@@ -359,7 +360,7 @@ template<std::size_t... N>
 void WriteCalls(const std::vector<CallSite::Site>& sites, std::index_sequence<N...>) {
     const auto one = [&]<std::size_t I>() {
         if (I >= sites.size()) return;
-        PoseCopy<I>::original = SKSE::GetTrampoline().write_call<5>(sites[I].address, PoseCopy<I>::thunk);
+        HookWrite::Call(sites[I].address, PoseCopy<I>::thunk, PoseCopy<I>::original);
         HookWatch::Note(fmt::format("SheathSync pose copy {}", I), sites[I].address, 5);
     };
     (one.template operator()<N>(), ...);
@@ -383,7 +384,7 @@ void Install() {
     for (std::size_t i = 0; i < g_names.size(); ++i) g_names[i] = SheathSpec::kBones[i];
     g_weaponName = "WEAPON";  // names ignore case
     REL::Relocation<std::uintptr_t> clip{RE::VTABLE_hkbClipGenerator[0]};
-    ClipGenerate::func = clip.write_vfunc(0x17, ClipGenerate::thunk);
+    HookWrite::Slot(clip, 0x17, ClipGenerate::thunk, ClipGenerate::func);
     HookWatch::NoteSlot("SheathSync ClipGenerate", clip, 0x17);
     // The copy (a dense pose, a graph's node list, a count) and the functions that call it, one call each. AE: the
     // calls' places (docs/페어-본포즈-복사경로-0.12.33.md), so a call PairRootRuntime or another plugin hooked first is

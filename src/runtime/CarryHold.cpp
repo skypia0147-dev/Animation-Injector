@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/CarryHold.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/GraphBoneSlot.h"
 #include "runtime/CarryHoldMath.h"
 #include "runtime/CarrySpec.h"
@@ -193,7 +194,7 @@ void Install() {
         return;
     }
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_PlayerCharacter[0]};
-    AnimationHook::original = table.write_vfunc(0x7D, AnimationHook::thunk);
+    HookWrite::Slot(table, 0x7D, AnimationHook::thunk, AnimationHook::original);
     HookWatch::NoteSlot("CarryHold AnimationHook", table, 0x7D);
     logger::info("[CarryHold] installed at PlayerCharacter::UpdateAnimation exit");
 }

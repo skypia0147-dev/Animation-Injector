@@ -1,5 +1,6 @@
 #include "core/PairRootRuntime.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/NativePairAlignment.h"
 #include "core/NativePairEnd.h"
 #include "compat/OpenAnimationReplacerAPI-Animations.h"
@@ -238,14 +239,14 @@ struct Deactivate {
 
 void Install() {
     REL::Relocation<std::uintptr_t> vtbl{RE::VTABLE_hkbClipGenerator[0]};
-    Deactivate::func = vtbl.write_vfunc(0x7, Deactivate::thunk);
+    HookWrite::Slot(vtbl, 0x7, Deactivate::thunk, Deactivate::func);
     HookWatch::NoteSlot("ClipHooks Deactivate", vtbl, 0x7);
     REL::Relocation<std::uintptr_t> svt{RE::VTABLE_BSSynchronizedClipGenerator[0]};
-    SyncActivate::func = svt.write_vfunc(0x4, SyncActivate::thunk);
+    HookWrite::Slot(svt, 0x4, SyncActivate::thunk, SyncActivate::func);
     HookWatch::NoteSlot("ClipHooks SyncActivate", svt, 0x4);
-    SyncDeactivate::func = svt.write_vfunc(0x7, SyncDeactivate::thunk);
+    HookWrite::Slot(svt, 0x7, SyncDeactivate::thunk, SyncDeactivate::func);
     HookWatch::NoteSlot("ClipHooks SyncDeactivate", svt, 0x7);
-    SyncUpdate::func = svt.write_vfunc(0x5, SyncUpdate::thunk);
+    HookWrite::Slot(svt, 0x5, SyncUpdate::thunk, SyncUpdate::func);
     HookWatch::NoteSlot("ClipHooks SyncUpdate", svt, 0x5);
     logger::debug("[Clip] hooks installed (hkbClipGenerator Deactivate; Activate at kPostLoad)");
 }
@@ -255,9 +256,9 @@ void InstallActivation() {
     if (installed) return;
     installed = true;
     REL::Relocation<std::uintptr_t> vtbl{RE::VTABLE_hkbClipGenerator[0]};
-    Activate::func = vtbl.write_vfunc(0x4, Activate::thunk);
+    HookWrite::Slot(vtbl, 0x4, Activate::thunk, Activate::func);
     HookWatch::NoteSlot("ClipHooks Activate", vtbl, 0x4);
-    Update::func = vtbl.write_vfunc(0x5, Update::thunk);
+    HookWrite::Slot(vtbl, 0x5, Update::thunk, Update::func);
     HookWatch::NoteSlot("ClipHooks Update", vtbl, 0x5);
     logger::info("[Clip] hkbClipGenerator Activate and Update hooked after every plugin (previous targets {:X}, {:X})",
         Activate::func.address(), Update::func.address());

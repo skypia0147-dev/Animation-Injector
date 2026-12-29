@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/ExitBlendHooks.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/AirControl.h"
 #include "core/CallSite.h"
 #include "core/GraphInjector.h"
@@ -2838,7 +2839,6 @@ void LoadClipsHook(RE::hkbCharacterStringData* a_stringData, RE::hkbAnimationBin
 }
 
 void Install() {
-    auto& tr = SKSE::GetTrampoline();
     REL::Relocation<std::uintptr_t> sym{REL::RelocationID(62640, 63585)};
     const std::uintptr_t symbolSite = sym.address() + REL::Relocate(0x22A, 0x237);
     REL::Relocation<std::uintptr_t> lc{REL::RelocationID(63028, 63846)};
@@ -2852,9 +2852,9 @@ void Install() {
         logger::error("[Inject] injection hooks not installed");
         return;
     }
-    _origSymbol = reinterpret_cast<SymbolHookFn>(tr.write_call<5>(symbolSite, SymbolHook));
+    HookWrite::Call(symbolSite, SymbolHook, _origSymbol);
     HookWatch::Note("GraphInjector SymbolHook", symbolSite, 5);
-    _origLoadClips = reinterpret_cast<LoadClipsFn>(tr.write_call<5>(site, LoadClipsHook));
+    HookWrite::Call(site, LoadClipsHook, _origLoadClips);
     HookWatch::Note("GraphInjector LoadClipsHook", site, 5);
     logger::info("[Inject] hooks installed (CreateSymbolIdMap{}, LoadClips{})",
         symbolCheck.foreign ? ", chained after another plugin" : "",

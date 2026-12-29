@@ -1,6 +1,7 @@
 #include "core/AimPitch.h"
 #include "core/ClipHooks.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/PoseTrackBones.h"
 #include "Settings.h"
 #include "runtime/PairedRig.h"
@@ -83,7 +84,7 @@ struct ClipGenerate {
 
 void Install() {
     REL::Relocation<std::uintptr_t> vtbl{RE::VTABLE_hkbClipGenerator[0]};
-    ClipGenerate::func = vtbl.write_vfunc(0x17, ClipGenerate::thunk);
+    HookWrite::Slot(vtbl, 0x17, ClipGenerate::thunk, ClipGenerate::func);
     HookWatch::NoteSlot("AimPitch ClipGenerate", vtbl, 0x17);
 }
 

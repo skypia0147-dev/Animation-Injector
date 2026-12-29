@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/NativePairAlignment.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/CameraYaw.h"
 #include "core/SynchronizedSceneView.h"
 #include "core/NativePairRoles.h"
@@ -900,7 +901,7 @@ void InstallActivationHook() {
     // SE/AE native SyncActivate tail-calls scene vfunc 08 after initializing
     // startingWorldFromModel/worldFromModelWithRootMotion. See SyncActivate.asm.
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_BGSSynchronizedAnimationInstance[0]};
-    ActivationHook::original = table.write_vfunc(0x8, ActivationHook::Thunk);
+    HookWrite::Slot(table, 0x8, ActivationHook::Thunk, ActivationHook::original);
     HookWatch::NoteSlot("NativePairAlignment ActivationHook", table, 0x8);
     installed = true;
     logger::info("[NativePairAlign] native activation barrier installed next={:X}", ActivationHook::original.address());

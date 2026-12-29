@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/SprintHit.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 
 #include "core/CallSite.h"
 #include "runtime/ActionRegistry.h"
@@ -88,7 +89,7 @@ void Install() {
             continue;
         }
         g_site[written] = site.address;
-        g_original[written] = SKSE::GetTrampoline().write_call<5>(site.address, kThunks[written]);
+        HookWrite::Call(site.address, kThunks[written], g_original[written]);
         HookWatch::Note("SprintHit Populate call", site.address, 5);
         ++written;
     }

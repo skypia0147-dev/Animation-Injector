@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/NodeIdRenumber.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 
 #include "core/CallSite.h"
 #include "core/GraphInjector.h"
@@ -223,8 +224,7 @@ bool HookSite(REL::RelocationID a_caller, CallSite::Place a_place, REL::Relocati
             sites.size());
         return false;
     }
-    auto& trampoline = SKSE::GetTrampoline();
-    Hook::func = trampoline.write_call<5>(sites[0].address, Hook::thunk);
+    HookWrite::Call(sites[0].address, Hook::thunk, Hook::func);
     HookWatch::Note("NodeIdRenumber Hook", sites[0].address, 5);
     return true;
 }

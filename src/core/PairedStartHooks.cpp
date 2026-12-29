@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/PairedStartHooks.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "core/PairedClipBinding.h"
 #include "core/AnimationPreloader.h"
 #include "core/NativePairAlignment.h"
@@ -126,16 +127,15 @@ void Install() {
         logger::error("[NativePairAlign] common native Start hook unavailable: validated sites={}", starts.size());
         return;
     }
-    auto& tr = SKSE::GetTrampoline();
-    origStart = reinterpret_cast<StartFn>(tr.write_call<5>(starts[0].address, StartHook));
+    HookWrite::Call(starts[0].address, StartHook, origStart);
     HookWatch::Note("PairedStartHooks StartHook", starts[0].address, 5);
     NativePairAlignment::InstallActivationHook();
     logger::info("[NativePairAlign] common native Start hook installed (automatic paired/killmove alignment)");
     const auto mark = Calls(start, REL::RelocationID(62122, 63058), kMark, "PairStart GetMark");
     if (mark.size() == 2) {
-        origMark[0] = reinterpret_cast<MarkFn>(tr.write_call<5>(mark[0].address, MarkHook<0>));
+        HookWrite::Call(mark[0].address, MarkHook<0>, origMark[0]);
         HookWatch::Note("PairedStartHooks MarkHook<0>", mark[0].address, 5);
-        origMark[1] = reinterpret_cast<MarkFn>(tr.write_call<5>(mark[1].address, MarkHook<1>));
+        HookWrite::Call(mark[1].address, MarkHook<1>, origMark[1]);
         HookWatch::Note("PairedStartHooks MarkHook<1>", mark[1].address, 5);
         logger::info("[NativePairAlign] native mark capture installed (no extra Queue/Load)");
     } else
@@ -144,7 +144,7 @@ void Install() {
     // The attacker's placement. Without this hook Prepare places after native Start.
     const auto move = Calls(start, REL::RelocationID(76421, 78260), {&kMove, 1}, "PairStart TryMoveTo");
     if (move.size() == 1 && mark.size() == 2) {
-        origMove = reinterpret_cast<MoveFn>(tr.write_call<5>(move[0].address, MoveHook));
+        HookWrite::Call(move[0].address, MoveHook, origMove);
         HookWatch::Note("PairedStartHooks MoveHook", move[0].address, 5);
         logger::info("[NativePairAlign] native placement redirect installed (victim keeps its position)");
     } else

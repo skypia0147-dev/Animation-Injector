@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/PairInputGate.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "runtime/PairFeatures.h"
 #include <RE/F/FixedStrings.h>
 
@@ -84,7 +85,7 @@ void Install() {
                      "game unchanged, controls during a pair's exit wait for the pair to end");
         return;
     }
-    original = reinterpret_cast<Query>(SKSE::GetTrampoline().write_call<5>(site, QuerySync));
+    HookWrite::Call(site, QuerySync, original);
     HookWatch::Note("PairInputGate QuerySync", site, 5);
     logger::info("[PairMoveInput] accepted-exit-only sync input gate installed; prior chain retained");
 }

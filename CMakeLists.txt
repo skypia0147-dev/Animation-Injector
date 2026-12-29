@@ -508,6 +508,8 @@ foreach(guide XML_GUIDE XML_GUIDE_EN)
         -D "CHECKER=$<TARGET_FILE:AnimationInjectorXmlCheck>" -D "OUT=${CMAKE_BINARY_DIR}/doc-examples" -D EXPECT=20
         -P "${CMAKE_SOURCE_DIR}/tests/DocExamples.cmake")
 endforeach()
+add_test(NAME HookWrites COMMAND ${CMAKE_COMMAND} -D "ROOT=${CMAKE_SOURCE_DIR}"
+    -P "${CMAKE_SOURCE_DIR}/tests/HookWrites.cmake")
 # --compare on cards: an empty False (format 5's Stop) equals none, and to="X" with common conditions equals the
 # same conditions with <True to="X"/>; the order of a group's members counts.
 add_test(NAME XmlCompareFlowStop COMMAND AnimationInjectorXmlCheck --compare

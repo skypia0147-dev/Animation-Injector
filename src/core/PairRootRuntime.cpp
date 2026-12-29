@@ -4,6 +4,7 @@
 #include "core/CameraYaw.h"
 #include "core/CallSite.h"
 #include "core/HookWatch.h"
+#include "core/HookWrite.h"
 #include "runtime/ActionRegistry.h"
 #include "runtime/Carry.h"
 #include "runtime/PairFeatures.h"
@@ -217,15 +218,15 @@ void InstallNativePostPhysicsProbe(int route) {
     }
     const auto site = sites[0].address;
     if (route == 3)
-        ScenePoseCopy<3>::original = SKSE::GetTrampoline().write_call<5>(site, ScenePoseCopy<3>::thunk);
+        HookWrite::Call(site, ScenePoseCopy<3>::thunk, ScenePoseCopy<3>::original);
     else if (route == 4)
-        ScenePoseCopy<4>::original = SKSE::GetTrampoline().write_call<5>(site, ScenePoseCopy<4>::thunk);
+        HookWrite::Call(site, ScenePoseCopy<4>::thunk, ScenePoseCopy<4>::original);
     else if (route == 5)
-        ScenePoseCopy<5>::original = SKSE::GetTrampoline().write_call<5>(site, ScenePoseCopy<5>::thunk);
+        HookWrite::Call(site, ScenePoseCopy<5>::thunk, ScenePoseCopy<5>::original);
     else if (route == 6)
-        ScenePoseCopy<6>::original = SKSE::GetTrampoline().write_call<5>(site, ScenePoseCopy<6>::thunk);
+        HookWrite::Call(site, ScenePoseCopy<6>::thunk, ScenePoseCopy<6>::original);
     else if (route == 7)
-        ScenePoseCopy<7>::original = SKSE::GetTrampoline().write_call<5>(site, ScenePoseCopy<7>::thunk);
+        HookWrite::Call(site, ScenePoseCopy<7>::thunk, ScenePoseCopy<7>::original);
     HookWatch::Note(label, site, 5);
 
     nativeSites[route].address = site;
