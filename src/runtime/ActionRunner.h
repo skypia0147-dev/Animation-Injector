@@ -85,6 +85,8 @@ public:
     // the time the request runs (a held sprint attack's power attack comes 0.3 s in, as the engine stops the sprint).
     void SprintedAtRequest(bool sprinted) noexcept { _sprintedAtRequest = sprinted; }
     bool HyperArmorActive() const noexcept { return _hyperOn; }
+    // A block reaction's guard (guard="true") is up in this run.
+    bool GuardHeld() const noexcept { return _guard; }
     State GetState() const noexcept { return _state; }
     bool IsActive() const noexcept { return _state == State::kActive; }
     // Its exit or recovery was sent and its clip still blends out: nothing can leave it by a transition.
@@ -205,6 +207,23 @@ private:
     void ReachCarryRelease(const char* why);
     // Read by the notify hook on other threads (HyperArmorFor).
     std::atomic_bool _iframeOn{false}, _hyperOn{false};
+    // guard="true" (ActionSpec.h). Taken once, at the run's start, from a guard that is up; it goes for good with
+    // the block (key or AI), another action, or any way out of the action but its own end back to the block.
+    std::atomic_bool _guard{false};
+    std::uint64_t _startOrder = 0;  // of all runs: which of an actor's actions came last (main thread)
+    void TakeGuard();
+    void HoldGuard();
+    void DropGuard(const char* why);
+    // Its own end goes back to the block: from the exit on the graph says again whether a block plays.
+    std::atomic_bool _guardReturns{false};
+    bool GuardReturns(bool on);
+
+public:
+    // Any thread. This run leaves by its own end and its guard was not given back yet: true once (Actions::ReturnGuard).
+    bool TakeGuardReturn() { return Leaving() && GuardReturns(false); }
+    static bool AnyGuardReturns();
+
+private:
     struct SlotState {
         bool onSeen = false, offSeen = false;
     };

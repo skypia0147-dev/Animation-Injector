@@ -4,6 +4,7 @@
 #include "core/BlenderLayout.h"
 #include "core/ClipHooks.h"
 #include "core/NodeFactory.h"
+#include "runtime/ActionRegistry.h"
 #include "runtime/InputSink.h"
 #include "runtime/LowerMotion.h"
 #include "runtime/TdmMovement.h"
@@ -306,6 +307,7 @@ struct UpdateAnimation {
         // frame's own length is read; it is 0 while the game is paused.
         const float seconds = delta > 0.0f ? delta : RE::GetSecondsSinceLastFrame();
         if (actor && seconds > 0.0f) Step(actor, seconds);
+        Actions::ReturnGuard(actor);
         func(actor, delta);
     }
     // Each of the actor's graphs that has the held direction or the ladders' axis, the inactive ones too. The actor's own
@@ -456,6 +458,7 @@ struct PlayerUpdateAnimation {
             PivotStep(actor, delta);
             UpdateAnimation::Step(actor, delta);
         }
+        Actions::ReturnGuard(actor);
         func(actor, delta);
     }
     static inline REL::Relocation<decltype(thunk)> func;

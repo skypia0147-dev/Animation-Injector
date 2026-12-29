@@ -420,6 +420,17 @@ int main() {
                 "a part action has no speed");
             Check(Refused(Parse("<Action id='A' clip='a.hkx' speed='S' speedStart='0'/>"), "out of range"),
                 "speedStart is above 0");
+            // guard (1.2.4): a block reaction keeps the block it was started from.
+            const auto g = Parse("<Action id='A' clip='a.hkx' guard='true'/><Action id='B' clip='b.hkx'/>");
+            Check(g.ok && g["A"].guard && !g["B"].guard, "guard reads onto the action");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' guard='true' body='upper'/>"), "guard"),
+                "a part action has no guard");
+            Check(Refused(Parse("<Action id='A' clip='a.hkx' guard='true' rig='dog'/>"), "guard"),
+                "a creature action has no guard");
+            Check(!Parse("<Action id='A' clip='a.hkx'><Do at='0' op='guardOn'/></Action>").ok,
+                "guardOn is not an operation");
+        }
+        {
             // aimPitch (1.2.0): the upper body follows the player's look up and down, in degrees either way.
             const auto r = Parse("<Action id='A' clip='a.hkx' aimPitch='30'/><Action id='B' clip='b.hkx'/>"
                                  "<Action id='C' clip='c.hkx' aimPitch='45' view='both'/>");

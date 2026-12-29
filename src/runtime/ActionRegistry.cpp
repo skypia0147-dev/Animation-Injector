@@ -1241,6 +1241,16 @@ bool AnyRunnerOf(RE::Actor* a_actor, F&& a_pred) {
     return entry && entry->runners.FindIf(test);
 }
 }
+bool GuardFor(RE::Actor* a_actor) {
+    return AnyRunnerOf(a_actor, [](const ActionRunner& r) { return r.GuardHeld(); });
+}
+void ReturnGuard(RE::Actor* a_actor) {
+    if (!ActionRunner::AnyGuardReturns() || !AnyRunnerOf(a_actor, [](ActionRunner& r) { return r.TakeGuardReturn(); }))
+        return;
+    static const RE::BSFixedString name("IsBlocking");
+    if (a_actor->Is3DLoaded()) a_actor->SetGraphVariableBool(name, false);
+    logger::debug("[Guard] actor={:08X} given back to the block", a_actor->GetFormID());
+}
 bool HyperArmorFor(RE::Actor* a_actor) {
     return AnyRunnerOf(a_actor, [](const ActionRunner& r) { return r.IFrameActive() || r.HyperArmorActive(); });
 }

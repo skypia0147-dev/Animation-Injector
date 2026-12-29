@@ -143,6 +143,12 @@ bool BusyActive(RE::Actor* actor, int except = -1);
 bool RotationWindowOpen(RE::Actor* actor);
 // Main thread (ViewGuard): ends every running player action and pending link through its exit blend.
 void CancelPlayerRun(const char* reason);
+// Any thread: a block reaction of this actor (guard="true") carries the block's guard right now.
+bool GuardFor(RE::Actor* a_actor);
+// Just before the actor's graph updates (core/LocomotionDrive): a block reaction that leaves by its own end gives the
+// variable back. Cleared once here, so a block that plays by then writes it in this very update and no frame is left
+// without a guard, and without such a block it stays down.
+void ReturnGuard(RE::Actor* a_actor);
 bool HyperArmorFor(RE::Actor* a_actor);  // 그 액터의 실행기 중 스태거 무시 구간 (IFrame 포함)
 // Any thread (as HyperArmorFor): a running action of this actor started while it sprinted (runtime/SprintHit.h).
 bool StartedSprintingFor(RE::Actor* a_actor);

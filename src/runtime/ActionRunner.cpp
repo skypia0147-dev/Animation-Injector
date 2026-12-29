@@ -207,7 +207,12 @@ bool ActionRunner::RestartLinked(const RE::BSFixedString& ground, const RE::BSFi
         return false;
     }
     ++_restartedClipExits;
+    // Hit again: the guard that is up goes on in the new run.
+    _guard = false;
+    TakeGuard();
+    const bool guard = _guard.exchange(false);
     RestoreSlots();
+    _guard = guard;
     _elapsed = 0.0f;
     _carryReleaseDue = false;
     _endReached = _releaseForced = _emptyExit = false;
@@ -232,6 +237,7 @@ void ActionRunner::AbortLinkedRequest() {
             source->_state = State::kActive;
     }
     _linkSource = -1;
+    _guard = false;
     _state = State::kIdle;
     BeginAirPhysics(false);
 }
@@ -303,6 +309,7 @@ bool ActionRunner::RequestImpl(const RE::BSFixedString* ground, const RE::BSFixe
     _state = State::
         kActive;  // 동기 전이: notify 안에서 클립 활성 훅이 온다 — 그 전에 Active 여야 외부 진입 채택(Adopt)으로 오인하지 않는다
     if (Signals::SignalOf(_idx) >= 0) Signals::Touch(p);
+    TakeGuard();
     BeginAirPhysics(airRoute);
     LogAirPhysics(AirPhase::kBeforeEntry);
     // A transition sends its own enter event (shared per destination, runtime/FlowLinkRoutes.h), not the action's.
@@ -314,6 +321,7 @@ bool ActionRunner::RequestImpl(const RE::BSFixedString* ground, const RE::BSFixe
     logger::debug("[{}] request variant {}('{}') notify={} attackState={} actor {:08X}", spec.id, variant,
         spec.clips[variant].tag, ok, atk, p->GetFormID());
     if (!ok || _state == State::kIdle) {
+        _guard = false;
         _state = State::kIdle;
         _requestOrigin = -1;
         BeginAirPhysics(false);
@@ -416,6 +424,7 @@ bool ActionRunner::YieldTo(const RE::BSFixedString& event) {
         // The dodge (or the stagger) owns movement and facing from here: both flags go back now, not when our clip has
         // faded, and a next action already asked does not come over it.
         ActionLinks::Cancel(_owner);
+        DropGuard("yields");
         ReleaseRotation();
         SetAnimationDriven(false, true);
     }
@@ -591,6 +600,7 @@ void ActionRunner::Adopt(int a_variant) {
     _postCancelTimer = 0.0f;
     _startedSprinting = p->AsActorState() && p->AsActorState()->IsSprinting();
     _state = State::kActive;
+    TakeGuard();
     if (Signals::SignalOf(_idx) >= 0) Signals::Touch(p);
     auto* controller = p->GetCharController();
     BeginAirPhysics(Spec().condition.inAir != 0 && controller &&
@@ -730,10 +740,57 @@ bool ActionRunner::FurnitureOwns() {
     return state && state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal;
 }
 
+// A block reaction's guard. The engine's IsBlocking says that its block state plays; a reaction of ours takes that
+// state's place, so it carries the variable on, and only from a block that was up as it started. Whatever ends or
+// replaces the action ends the guard with it: nothing lists the staggers, dodges, jumps or attacks that may come.
+namespace {
+const RE::BSFixedString& VarBlocking() {
+    static const RE::BSFixedString name("IsBlocking");
+    return name;
+}
+std::atomic_int g_guardReturns{0};  // runs whose guard is still to be given back
+bool WantsBlock(RE::Actor* actor) { return actor->AsActorState()->actorState2.wantBlocking != 0; }
+}
+void ActionRunner::TakeGuard() {
+    static std::uint64_t order = 0;
+    _startOrder = ++order;
+    if (!Spec().guard) return;
+    auto* actor = Owner();
+    _guard = actor && WantsBlock(actor) && actor->IsBlocking();
+    logger::debug("[Guard] '{}' actor={:08X} started {}", Spec().id, actor ? actor->GetFormID() : 0,
+        _guard ? "from a block" : "without a block");
+}
+bool ActionRunner::GuardReturns(bool on) {
+    const bool before = _guardReturns.exchange(on);
+    if (before != on) g_guardReturns.fetch_add(on ? 1 : -1);
+    return before;
+}
+bool ActionRunner::AnyGuardReturns() { return g_guardReturns.load(std::memory_order_relaxed) > 0; }
+void ActionRunner::HoldGuard() {
+    if (!_guard || _state != State::kActive) return;
+    auto* actor = Owner();
+    if (!actor || !actor->Is3DLoaded()) return;
+    if (!WantsBlock(actor)) return DropGuard("block let go");
+    if (Actions::FindRunner(actor, [&](int, ActionRunner& r) { return r.IsActive() && r._startOrder > _startOrder; }))
+        return DropGuard("another action");
+    if (!actor->IsBlocking()) actor->SetGraphVariableBool(VarBlocking(), true);
+}
+void ActionRunner::DropGuard(const char* why) {
+    const bool given = !GuardReturns(false) && _exitSent;  // the graph has the variable back (Actions::ReturnGuard)
+    if (!_guard.exchange(false) || given) return;
+    auto* actor = Owner();
+    // The next reaction of a chain has taken it over by now.
+    const bool kept = actor && Actions::GuardFor(actor);
+    if (actor && actor->Is3DLoaded() && !kept) actor->SetGraphVariableBool(VarBlocking(), false);
+    logger::debug("[Guard] '{}' actor={:08X} at {:.2f}s: {}{}", Spec().id, actor ? actor->GetFormID() : 0, _elapsed,
+        why, kept ? ", kept by the next reaction" : "");
+}
+
 void ActionRunner::PrepareExit(float blend) {
     Qte::End(_owner, _idx);
     _recoveryMovement = false;
     _exitSent = true;
+    GuardReturns(_guard);
     _state = State::kExiting;
     _exitingTime = 0;
     _exitTimeout = ExitWatchdog(blend);
@@ -759,6 +816,7 @@ bool ActionRunner::InterruptIfUnavailable() {
 }
 
 void ActionRunner::RestoreSlots() {
+    DropGuard("action left");
     RestoreAttackData();
     ReleaseRotation();
     if (_iframeOn) ApplyIFrame(false);
@@ -1276,6 +1334,7 @@ void ActionRunner::Update(float a_delta) {
     _idleSettled = _state == State::kIdle;
     if (_cooldown > 0.0f) _cooldown = std::max(0.0f, _cooldown - a_delta);
     if (InterruptIfUnavailable()) return;
+    HoldGuard();
 
     MaintainRecoveryMovement();
     // An NPC's move cancel (runtime/NpcMoveCancel.h): movement stays with the AI (the clip's state may set the flag

@@ -158,6 +158,10 @@ struct ActionSpec {
     bool yields = false;
     // Of those, an attack or an action between two attacks: the player's block may end it ([Input] bBlockCancel).
     bool blockCancels = false;
+    // guard="true" (1.2.4): a block reaction. Started from a block, it carries that block's guard while it is the
+    // action that plays, as the engine's own block state does; the block key alone raises nothing (ActionRunner
+    // TakeGuard).
+    bool guard = false;
     SuppressSpec suppress;
     std::string id;       // "Dodge"
     std::string localId;  // the id as written in its file, before the file's qualifier: names its ragdoll file

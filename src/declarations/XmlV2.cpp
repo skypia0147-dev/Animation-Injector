@@ -234,7 +234,7 @@ const std::pair<std::string_view, EventOp> kOps[] = {{"hide", EventOp::kHide}, {
     {"sound", EventOp::kSound}, {"globalSet", EventOp::kGlobalSet}, {"modEvent", EventOp::kModEvent},
     {"gripHold", EventOp::kGripHold}, {"gripRelease", EventOp::kGripRelease}, {"animEvent", EventOp::kAnimEvent},
     {"attackDataOn", EventOp::kAttackDataOn}, {"attackDataOff", EventOp::kAttackDataOff},
-    {"graphSet", EventOp::kGraphSet}, {"guardOn", EventOp::kGuardOn}, {"guardOff", EventOp::kGuardOff}};
+    {"graphSet", EventOp::kGraphSet}};
 // <Do op="magic" action> (11-01): one function for a spell, the action says what it does.
 const std::pair<std::string_view, EventOp> kMagicActions[] = {
     {"cast", EventOp::kMagicCast}, {"add", EventOp::kMagicAdd}, {"remove", EventOp::kMagicRemove}};
@@ -330,7 +330,7 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
     // A window's span (11-02): a registered function's own `duration`, 0~60 seconds; elsewhere duration is a shake's.
     const auto opName = get(e, "op");
     const bool window = opName == "iframeOn" || opName == "armorOn" || opName == "rotateOn" || opName == "timeOn" ||
-                        opName == "attackDataOn" || opName == "guardOn";
+                        opName == "attackDataOn";
     if (use == DoUse::kValues) {
         for (const char* n : {"plugin", "form", "direction", "target", "from", "at"})
             if (e.attribute(n))
@@ -369,7 +369,7 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
         {"hide", "show", "magic", "cost", "shake", "stopVelocity", "timeOn", "timeOff", "iframeOn", "iframeOff",
             "armorOn", "armorOff", "rotateOn", "rotateOff", "cancel", "fireArrow", "ragdoll", "strike", "sound",
             "globalSet", "modEvent", "gripHold", "gripRelease", "animEvent", "attackDataOn", "attackDataOff",
-            "graphSet", "guardOn", "guardOff"});
+            "graphSet"});
     choice(e, "action", {"cast", "add", "remove"});
     if (op == "magic")
         required(e, "action");
@@ -392,9 +392,8 @@ EventFunctionSpec eventFunction(Node e, DoUse use) {
     if (window && use != DoUse::kRegistry && e.attribute("duration"))
         fail(e, "A window's duration (span) is set in the event registry");
     if (use == DoUse::kRegistry && e.attribute("duration") && !window)
-        fail(e,
-            "A registered duration is the span of iframeOn·armorOn·rotateOn·timeOn·attackDataOn·guardOn (a shake's or a "
-            "strike's duration goes in <EventValues>)");
+        fail(e, "A registered duration is the span of iframeOn·armorOn·rotateOn·timeOn·attackDataOn (a shake's or a "
+                "strike's duration goes in <EventValues>)");
     num(e, "duration", window ? 60 : 30);
     num(e, "factor", 5, 0.05);
     num(e, "ease", 2);
@@ -1030,10 +1029,10 @@ struct Compiler {
                     fail(d,
                         "An ordinary action's clip-time function applies to the actor playing it: no target or from");
                 const auto op = get(d, "op");
-                if (!op.empty() && !has({"hide", "show", "magic", "shake", "stopVelocity", "ragdoll", "strike", "sound",
-                                            "globalSet", "modEvent", "fireArrow", "gripHold", "gripRelease",
-                                            "animEvent", "graphSet", "guardOn", "guardOff"},
-                                       op))
+                if (!op.empty() &&
+                    !has({"hide", "show", "magic", "shake", "stopVelocity", "ragdoll", "strike", "sound", "globalSet",
+                             "modEvent", "fireArrow", "gripHold", "gripRelease", "animEvent", "graphSet"},
+                        op))
                     fail(d,
                         "Not a clip-time function of an ordinary action: " + op +
                             " (invulnerability, hyper armor, rotation, cost and time scale are IFrame, HyperArmor, Rotate, Cost "
@@ -1053,7 +1052,7 @@ struct Compiler {
         const bool pair = std::string_view(n.name()) == "Pair";
         shape(n,
             {"id", "clip", "view", "otherView", "air", "attack", "enter", "block", "lostBlend", "reorient",
-                "interruptOnHit", "loop", "maxHold", "rig", "body", "facing", "signal", "optional", "speed",
+                "interruptOnHit", "loop", "maxHold", "rig", "body", "facing", "signal", "optional", "guard", "speed",
                 "speedStart", "aimPitch"},
             {"Exit", "Rotate", "IFrame", "HyperArmor", "TimeScale", "Cost", "MoveCancel", "Transition", "FindPartner",
                 "Carry", "QTE", "CarryRelease", "EventValues", "Do", "Camera"});
@@ -1187,6 +1186,11 @@ struct Compiler {
             v.file = f;
             s.clips.push_back(std::move(v));
         }
+        // A block reaction (1.2.4): it carries the guard of the block it starts from (runtime/ActionRunner TakeGuard).
+        boolean(n, "guard");
+        s.guard = n.attribute("guard").as_bool(false);
+        if (s.guard && (pair || creature || n.attribute("body")))
+            fail(n, "guard is for a character's ordinary full-body actions (Action, no body or rig)");
         // An optional clip (1.1.0, runtime/ClipPresence.h): left out when no file is installed for it.
         boolean(n, "optional");
         s.optional = n.attribute("optional").as_bool(false);
