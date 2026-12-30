@@ -1251,6 +1251,14 @@ void ReturnGuard(RE::Actor* a_actor) {
     if (a_actor->Is3DLoaded()) a_actor->SetGraphVariableBool(name, false);
     logger::debug("[Guard] actor={:08X} given back to the block", a_actor->GetFormID());
 }
+void KeepGuard(RE::Actor* a_actor) {
+    if (!ActionRunner::AnyGuardHeld() || !a_actor || a_actor->IsBlocking() || !a_actor->Is3DLoaded()) return;
+    if (!a_actor->AsActorState()->actorState2.wantBlocking) return;  // let go: HoldGuard ends it
+    if (!AnyRunnerOf(a_actor, [](const ActionRunner& r) { return r.CarriesGuard(); })) return;
+    static const RE::BSFixedString name("IsBlocking");
+    const bool written = a_actor->SetGraphVariableBool(name, true);
+    logger::debug("[Guard] actor={:08X} kept over the block's fade, written={}", a_actor->GetFormID(), written);
+}
 bool HyperArmorFor(RE::Actor* a_actor) {
     return AnyRunnerOf(a_actor, [](const ActionRunner& r) { return r.IFrameActive() || r.HyperArmorActive(); });
 }

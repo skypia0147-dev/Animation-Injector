@@ -209,7 +209,26 @@ private:
     std::atomic_bool _iframeOn{false}, _hyperOn{false};
     // guard="true" (ActionSpec.h). Taken once, at the run's start, from a guard that is up; it goes for good with
     // the block (key or AI), another action, or any way out of the action but its own end back to the block.
-    std::atomic_bool _guard{false};
+    // Counted over all runs, so an actor's update asks for its runs only while some guard is up (AnyGuardHeld).
+    class GuardFlag {
+    public:
+        ~GuardFlag() { exchange(false); }
+        bool exchange(bool on) noexcept {
+            const bool before = _on.exchange(on);
+            if (before != on) held.fetch_add(on ? 1 : -1, std::memory_order_relaxed);
+            return before;
+        }
+        GuardFlag& operator=(bool on) noexcept {
+            exchange(on);
+            return *this;
+        }
+        operator bool() const noexcept { return _on; }
+        static inline std::atomic_int held{0};
+
+    private:
+        std::atomic_bool _on{false};
+    };
+    GuardFlag _guard;
     std::uint64_t _startOrder = 0;  // of all runs: which of an actor's actions came last (main thread)
     void TakeGuard();
     void HoldGuard();
@@ -222,6 +241,9 @@ public:
     // Any thread. This run leaves by its own end and its guard was not given back yet: true once (Actions::ReturnGuard).
     bool TakeGuardReturn() { return Leaving() && GuardReturns(false); }
     static bool AnyGuardReturns();
+    // Any thread: this run plays with its guard, not leaving (Actions::KeepGuard).
+    bool CarriesGuard() const noexcept { return _guard && _state == State::kActive; }
+    static bool AnyGuardHeld() noexcept { return GuardFlag::held.load(std::memory_order_relaxed) > 0; }
 
 private:
     struct SlotState {

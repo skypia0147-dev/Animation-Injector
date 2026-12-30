@@ -309,6 +309,7 @@ struct UpdateAnimation {
         if (actor && seconds > 0.0f) Step(actor, seconds);
         Actions::ReturnGuard(actor);
         func(actor, delta);
+        Actions::KeepGuard(actor);
     }
     // Each of the actor's graphs that has the held direction or the ladders' axis, the inactive ones too. The actor's own
     // Get/Set reach its active graph only: in first person the player's is the first-person graph, which has none of
@@ -460,6 +461,7 @@ struct PlayerUpdateAnimation {
         }
         Actions::ReturnGuard(actor);
         func(actor, delta);
+        Actions::KeepGuard(actor);
     }
     static inline REL::Relocation<decltype(thunk)> func;
 };

@@ -149,6 +149,9 @@ bool GuardFor(RE::Actor* a_actor);
 // variable back. Cleared once here, so a block that plays by then writes it in this very update and no frame is left
 // without a guard, and without such a block it stays down.
 void ReturnGuard(RE::Actor* a_actor);
+// Just after it (1.2.5): the vanilla block state fades out under the reaction and writes the variable down as it goes.
+// Up again in the same update: until the run's own next one (ActionRunner::HoldGuard) a hit went through unblocked.
+void KeepGuard(RE::Actor* a_actor);
 bool HyperArmorFor(RE::Actor* a_actor);  // 그 액터의 실행기 중 스태거 무시 구간 (IFrame 포함)
 // Any thread (as HyperArmorFor): a running action of this actor started while it sprinted (runtime/SprintHit.h).
 bool StartedSprintingFor(RE::Actor* a_actor);
