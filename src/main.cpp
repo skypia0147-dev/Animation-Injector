@@ -24,6 +24,8 @@
 #include "core/GraphInjector.h"
 #include "core/ClipHooks.h"
 #include "core/MotionHook.h"
+#include "core/MotionHeading.h"
+#include "core/MoveInput.h"
 #include "core/AnimDataRegistry.h"
 #include "core/GraphEventHooks.h"
 #include "core/AirControl.h"
@@ -245,9 +247,11 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
             AimPitch::Install();       // aimPitch= actions: the upper body follows the player's look up and down.
             CarryHold::Install();
             PairInputGate::Install();
-            MotionHook::Install();  // Install outside the AMR hook.
-            SheathSync::Install();  // AI.SheathSyncOn / Off: the scabbard follows the weapon as the clip has them.
-            LogTrampolineUse();     // The last hook that takes trampoline space is in.
+            MotionHook::Install();     // Install outside the AMR hook.
+            MotionHeading::Install();  // The player's root motion follows the body the runtime turned.
+            MoveInput::Install();      // The movement keys as the body the runtime turned sees them.
+            SheathSync::Install();     // AI.SheathSyncOn / Off: the scabbard follows the weapon as the clip has them.
+            LogTrampolineUse();        // The last hook that takes trampoline space is in.
             AnimData::TryRegister("kDataLoaded");
             // Observe release input before the ordinary sink can start a carry.
             Carry::Register();

@@ -14,6 +14,7 @@
 #include "core/AirControl.h"
 #include "core/AnimDataRegistry.h"
 #include "core/MotionHook.h"
+#include "core/MotionHeading.h"
 #include "Settings.h"
 #include "runtime/InputSink.h"
 #include "runtime/ResourceCost.h"
@@ -34,11 +35,6 @@
 #include "runtime/Signals.h"
 
 namespace AnimationInjector {
-namespace {
-// The player's steer for root motion (runtime/TdmTurn.h): the body's heading minus the engine's motion heading.
-std::atomic<float> g_playerSteer{0.0f};
-}
-
 namespace {
 // 매 프레임 문자열 생성 금지 — 이벤트 이름은 액션·변형마다 한 번만 해싱
 // Also reached from animation threads (e.g. Adopt → attack data), so inserts are locked.
@@ -218,8 +214,6 @@ bool ActionRunner::RestartLinked(const RE::BSFixedString& ground, const RE::BSFi
     _endReached = _releaseForced = _emptyExit = false;
     _seenTags.clear();
     ResetPlaybackFlags();
-    _clipTime = -1.0f;
-    _clipSpeed.store(0.0f);
     ActionLinks::Begin(_owner, _idx, false, _isPlayer);
     SetupPlayback();
     logger::debug("[{}] SelfLink: restarted event='{}'", Spec().id, (_startedInAir ? air : ground).c_str());
@@ -1057,8 +1051,6 @@ void ActionRunner::OnClipActivated(int a_variant, float a_duration, bool a_moves
     }
     _motionTraceNext = 0;
     _motionTraceCount = 0;
-    _clipTime = -1.0f;
-    _clipSpeed.store(0.0f);
     ActionLinks::Begin(_owner, _idx, false, _isPlayer);
     if (a_duration > 0.05f) {
         _clipDuration = a_duration;
@@ -1477,8 +1469,8 @@ bool ActionRunner::TurnLikeTdm(float a_delta) {
     // As TDM turns the player (DirectionalMovementHandler::UpdateRotation): the heading, then the free rotation by
     // the same amount.
     player->SetHeading(body + turn);
-    // The engine's motion heading stays: the steer turns as the body does.
-    g_playerSteer.store(TdmTurn::Wrap(g_playerSteer.load() + turn));
+    // The root motion's heading stays: its steer turns as the body does (core/MotionHeading.h).
+    MotionHeading::Turned(turn);
     third->freeRotation.x = TdmTurn::Wrap(third->freeRotation.x - turn);
     return true;
 }
@@ -1506,28 +1498,7 @@ void ActionRunner::OnAnimEvent(const RE::BSFixedString& a_tag) {
     }
 }
 
-void ActionRunner::SteerMotion(float a_time, RE::NiPoint3& a_translation) {
-    if (!_isPlayer) return;
-    const float steer = g_playerSteer.load();
-    // The clip's way since the last later sample (the engine may ask a time twice; a loop wraps back).
-    if (std::fabs(a_time - _clipTime) > 0.004f) {
-        const float dt = a_time - _clipTime;
-        if (_clipTime >= 0.0f && dt > 0.0f && dt < 0.2f) {
-            float x = a_translation.x - _clipX, y = a_translation.y - _clipY;
-            const float speed = std::hypot(x, y) / dt;
-            TdmTurn::Steer(steer, x, y);
-            _clipYaw.store(std::atan2(x, y));
-            _clipSpeed.store(speed);
-            _clipSamples.fetch_add(1);
-        }
-        _clipTime = a_time;
-        _clipX = a_translation.x;
-        _clipY = a_translation.y;
-    }
-    if (steer != 0.0f) TdmTurn::Steer(steer, a_translation.x, a_translation.y);
-}
-
-// The engine's motion heading from what it moved for the clip's last sample.
+// The root motion's heading from what the engine moved in the last frame (core/MotionHeading.h).
 void ActionRunner::MeasureSteer() {
     // While another action of the player still blends out, what the engine moves is a mix of both clips: a back
     // dodge started as a forward dodge left measured the forward motion against its own backward clip, took the
@@ -1537,26 +1508,8 @@ void ActionRunner::MeasureSteer() {
             return action != _idx && r.GetState() != State::kIdle;
         }))
         return;
-    const unsigned samples = _clipSamples.load();
-    if (samples == _clipSamplesMeasured) return;
-    _clipSamplesMeasured = samples;
-    auto* player = RE::PlayerCharacter::GetSingleton();
-    auto* cc = player ? player->GetCharController() : nullptr;
-    if (!cc) return;
-    RE::hkVector4 v;
-    cc->GetLinearVelocityImpl(v);
-    const auto& q = v.quad.m128_f32;
-    const float inverse = RE::bhkWorld::GetWorldScaleInverse();
-    const float speed = std::hypot(q[0], q[1]) * inverse;
-    if (!TdmTurn::Comparable(speed, _clipSpeed.load())) return;
-    const float steer = TdmTurn::SteerFor(player->GetAngleZ(), std::atan2(q[0], q[1]), _clipYaw.load());
-    if (std::fabs(TdmTurn::Wrap(steer - g_playerSteer.load())) > 0.05f)
-        logger::debug("[TdmTurn] steer {:.3f} -> {:.3f} (heading {:.3f}, moving {:.3f})", g_playerSteer.load(), steer,
-            player->GetAngleZ(), std::atan2(q[0], q[1]));
-    g_playerSteer.store(steer);
+    MotionHeading::Measure(RE::PlayerCharacter::GetSingleton());
 }
-
-void ActionRunner::ResetPlayerSteer() { g_playerSteer.store(0.0f); }
 
 void ActionRunner::TraceMotionOutput(float time, const RE::NiPoint3& translation) {
     if (!FrameworkSettings::Get().debug || _state != State::kActive || _motionTraceCount >= 32 ||

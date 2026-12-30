@@ -8,6 +8,7 @@
 #include "runtime/Carry.h"
 #include "runtime/EventSuppression.h"
 #include "runtime/ActionRegistry.h"
+#include "runtime/ActionRunner.h"
 #include "runtime/GameControlBindings.h"
 #include <atomic>
 
@@ -46,6 +47,18 @@ bool KeepActivate(const RE::ButtonEvent& event, bool allow) {
     logger::info("[ActivateGate] activate on {} {:08X} ignored: a player action is playing",
         furniture ? "furniture" : "horse", target->GetFormID());
     return true;
+}
+// An action left for movement still plays while it blends out, and the graph turns bAnimationDriven on again each frame
+// after our update turned it off. TDM reads it with the input and leaves the keys as they are while it is on: the
+// player, turned toward the key by the action (ActionRunner::TurnLikeTdm), then walked the key's way from its own body,
+// sideways or back, until the blend was over (12-30, 0.3 s). Off before the input, TDM turns the keys as in any walk.
+void KeepRecoveredMovement() {
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!player || !player->Is3DLoaded()) return;
+    Actions::FindRunner(player, [](int, ActionRunner& runner) {
+        runner.MaintainRecoveryMovement();
+        return false;
+    });
 }
 struct Dispatch {
     static Result Thunk(RE::BSTEventSink<RE::InputEvent*>* self, RE::InputEvent* const* events, Source* source) {
@@ -97,6 +110,7 @@ struct Dispatch {
                     *link = (*link)->next;
                 else
                     link = &(*link)->next;
+        if (allow) KeepRecoveredMovement();
         return original(self, &head, source);
     }
     static inline REL::Relocation<decltype(Thunk)> original;

@@ -115,15 +115,7 @@ int ReadDirection(bool refresh = false) {
     const int keys = static_cast<int>(InputSink::Get()->CurrentMoveDir(MoveDir::kNone));
     const bool ours =
         FindRunner(player, [](int, ActionRunner& r) { return r.GetState() != ActionRunner::State::kIdle; });
-    if (!ours) {
-        g_freeWeaponDrawn = player->AsActorState()->IsWeaponDrawn();
-        // Walking outside our actions brings the engine's motion heading to the body's (runtime/TdmTurn.h).
-        if (auto* cc = player->GetCharController()) {
-            RE::hkVector4 v;
-            cc->GetLinearVelocityImpl(v);
-            if (std::hypot(v.quad.m128_f32[0], v.quad.m128_f32[1]) > 0.5f) ActionRunner::ResetPlayerSteer();
-        }
-    }
+    if (!ours) g_freeWeaponDrawn = player->AsActorState()->IsWeaponDrawn();
     return TdmMovement::ForCharacter(keys, TdmMovement::Current(g_freeWeaponDrawn.load(), refresh));
 }
 }

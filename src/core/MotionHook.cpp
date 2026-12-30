@@ -39,10 +39,7 @@ void ProcessTranslation(RE::MotionDataContainer* a_container, float a_motionTime
     if (a_chain) a_chain(&a_container->translationDataPtr, a_motionTime, a_translation, a_clipName, a_character);
     // A lower action moves the actor by its own clip (runtime/LowerMotion.h).
     if (a_character) LowerMotion::Translation(a_character->GetFormID(), a_end, a_translation);
-    if (runner) {
-        runner->SteerMotion(a_motionTime, a_translation);
-        runner->TraceMotionOutput(a_motionTime, a_translation);
-    }
+    if (runner) runner->TraceMotionOutput(a_motionTime, a_translation);
 }
 
 void ProcessRotation(RE::MotionDataContainer* a_container, float a_motionTime, RE::NiQuaternion& a_rotation,

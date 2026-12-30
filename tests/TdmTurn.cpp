@@ -34,6 +34,14 @@ int main() {
     x = 3, y = 4;
     Steer(pi, x, y);
     assert(std::fabs(x + 3) < 1e-4f && std::fabs(y + 4) < 1e-4f);
+    // The movement keys in the body's frame (core/MoveInput.h): the camera at 0.4, right held, the body turned that way:
+    // forward. The body still at the camera's yaw: right, as the keys are.
+    x = 1, y = 0;
+    Steer(Wrap(camera - Target(Mode::kDirectional, camera, 1, 0)), x, y);
+    assert(std::fabs(x) < 1e-4f && std::fabs(y - 1) < 1e-4f);
+    x = 1, y = 0;
+    Steer(0.0f, x, y);
+    assert(x == 1 && y == 0);
     // As the engine places it (the start heading's frame): steering by the turn equals moving along the heading now.
     const auto world = [](float h, float lx, float ly) {
         return std::pair{lx * std::cos(h) + ly * std::sin(h), -lx * std::sin(h) + ly * std::cos(h)};

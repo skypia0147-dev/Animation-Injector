@@ -71,12 +71,10 @@ public:
     // 창 입력 (액션 실행 중 창 키가 눌림): step:next 창이면 Next 이벤트를 보낸다 (그래프가 창 밖이면 보관/폐기)
     // 이동 입력 변화 (InputSink): kind 0 = 이동키/스틱, 1 = 스프린트, 2 = 점프. Recovery 가 열려 있으면 이동으로 나간다
     void OnMoveInput(int a_kind);
+    // While a recovery to movement blends out: movement stays the locomotion's (bAnimationDriven and bAllowRotation
+    // off). Each update, and before the player's input reaches the game (core/InputDispatchHook).
+    void MaintainRecoveryMovement();
     void TraceMotionOutput(float time, const RE::NiPoint3& translation);
-    // The player's clip root motion turned to move along the heading (runtime/TdmTurn.h), and the clip's way it was
-    // given noted for the measurement. Called on animation threads (core/MotionHook).
-    void SteerMotion(float a_time, RE::NiPoint3& a_translation);
-    // Outside our actions, walking brings the engine's motion heading to the body's (runtime/ActionRegistry).
-    static void ResetPlayerSteer();
 
     bool IFrameActive() const noexcept { return _iframeOn; }
     // The actor was sprinting when this run started (runtime/SprintHit.h).
@@ -126,7 +124,6 @@ private:
     void ReleaseRotation();
     bool FurnitureOwns();
     void PrepareExit(float blend);
-    void MaintainRecoveryMovement();
     bool _interrupted = false;
     float _exitTimeout = 6.0f;
     RE::FormID _immunity = 0;
@@ -174,15 +171,10 @@ private:
     int _restartedClipExits = 0;
     // In its Rotate window the player turns as TDM's setting would (runtime/TdmTurn.h); true when it turned.
     bool TurnLikeTdm(float a_delta);
-    void MeasureSteer();
-    // The clip translation the hook last saw (animation thread), and the way and speed it gave (read in Update).
-    float _clipTime = -1.0f, _clipX = 0.0f, _clipY = 0.0f;
-    std::atomic<float> _clipYaw{0.0f}, _clipSpeed{0.0f};
+    void MeasureSteer();  // core/MotionHeading.h, once this clip moves alone
     // speed='s variable name, made once (no string work in the per-frame ClipRate).
     mutable const RE::BSFixedString* _speedName = nullptr;
     const RE::BSFixedString& SpeedName() const;
-    std::atomic<unsigned> _clipSamples{0};
-    unsigned _clipSamplesMeasured = 0;
     float _exitingTime = 0.0f;    // kExiting 경과 (클립 비활성이 안 오면 강제 Finish)
     bool _animDrivenSet = false;  // Retain ownership through the exit blend for the final release.
     bool _startedInAir = false;
