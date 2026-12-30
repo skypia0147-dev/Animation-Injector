@@ -1435,9 +1435,11 @@ void ActionRunner::Update(float a_delta) {
     // graph never came for a clip an animation replacer gives (every MCO attack, the moveset sprint stops: logs
     // 11-29 and 12-16), and the action held its last pose until the safety exit 0.15 s after the clip's end, then
     // blended from it. A point as far before the end as the clip is long goes at once (runtime/DefaultExits.h).
+    // A transition that waits for a later window goes from it instead (1.2.6, ActionLinks::HoldsExit).
     const auto& own = Spec();
     const bool timedExit = !own.paired.enabled && own.exitTriggerBeforeEnd >= 0.0f && _clipDuration > 0.05f &&
-                           _elapsed >= _clipDuration - own.exitTriggerBeforeEnd;
+                           _elapsed >= _clipDuration - own.exitTriggerBeforeEnd &&
+                           !(own.LateLink() && _elapsed < _clipDuration && ActionLinks::HoldsExit(_owner, _idx));
     if (_state == State::kActive && !_exitSent && (timedExit || _elapsed >= SafetyTime())) {
         RunTimedEffects(std::numeric_limits<float>::infinity());
         if (_state != State::kActive) return;

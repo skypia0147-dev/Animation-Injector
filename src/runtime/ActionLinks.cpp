@@ -25,6 +25,7 @@ struct Window {
     int pressDirection = -1;  // a tap, double or hold took it: the direction of its first press
     int index = -1;           // its link in the source's spec (a cooldown's key, 1.1.0)
     bool npcAsked = false;    // on="npc" (1.1.0): its checks were read since the window opened
+    std::uint64_t seed = 0;   // the rolls of its checks once HoldsExit read them: the window reads the same ones
     Receipts::Slip receipt;   // of the event that pressed it (runtime/Receipts.h)
     // The press is gone, for this reason.
     void Unpress(Receipts::Reason reason) {
@@ -549,6 +550,7 @@ void Update(float delta) {
                     item.exitOnFail = w.spec.onEnd || (w.spec.onRelease && e.released);
                     item.onMove = w.spec.onMove;
                     item.end = w.spec.end;
+                    item.conditionRequest.seed = std::exchange(w.seed, 0);
                     if (w.spec.onMove) item.conditionRequest.CaptureMovement(w.moveDirection);
                     if (w.pressDirection >= 0) item.conditionRequest.CaptureMovement(w.pressDirection);
                     w.pressDirection = -1;
@@ -917,6 +919,34 @@ bool ReachedEnd(RE::ActorHandle actor, int action) {
             return true;
         }
     return false;
+}
+bool HoldsExit(RE::ActorHandle actor, int action) {
+    struct Armed {
+        int target;
+        ConditionValues::Request request;
+    };
+    std::vector<Armed> armed;
+    {
+        std::lock_guard lock(mutex);
+        for (auto& e : entries)
+            if (e.actor == actor && e.action == action && !e.paired && e.duration > 0)
+                for (auto& w : e.windows) {
+                    if (!w.spec.openRelativeToEnd || !w.pressed || w.opened || w.closed || w.target < 0) continue;
+                    Armed item{w.target};
+                    item.request.seed = w.seed;
+                    item.request.Ensure();
+                    w.seed = item.request.seed;
+                    if (w.pressDirection >= 0) item.request.CaptureMovement(w.pressDirection);
+                    armed.push_back(std::move(item));
+                }
+    }
+    if (armed.empty()) return false;
+    const auto owner = actor.get();
+    if (!owner || !owner->Is3DLoaded()) return false;
+    return std::any_of(armed.begin(), armed.end(), [&](Armed& item) {
+        const auto partner = Actions::CaptureTarget(owner.get(), item.target);
+        return Actions::ResolveFlow(owner.get(), item.target, partner, false, &item.request) >= 0;
+    });
 }
 bool ForceRelease(RE::ActorHandle actor, int action) {
     std::lock_guard lock(mutex);

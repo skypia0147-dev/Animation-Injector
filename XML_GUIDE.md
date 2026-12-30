@@ -110,7 +110,7 @@ G 키(패드 RB)를 누르면 구르기 HKX를 재생합니다.
 
 **시각 쓰는 법**: `0.4`(클립 시작부터 초), `end`(클립 끝), `end-0.1`(끝 0.1초 전), `event:이름`(HKX 주석 이벤트가 오는 순간).
 
-`<Transition>`의 `from`도 끝 기준으로 쓸 수 있습니다(1.1.8). 이때 `until`은 그보다 뒤의 끝 기준 시각이거나 생략(클립 끝)입니다. 예: MCO 차지 공격은 `<Transition to="PowerLoop1" event="MCO_ChargedAttack" from="end-0.12"/>`. 클립에 `MCO_ChargedAttack` 주석이 있는 강공격만 끝 0.12초 전에 루프로 넘어가고, 주석이 없는 강공격은 그대로 끝납니다(구간 전에 온 이벤트는 선입력으로 기억).
+`<Transition>`의 `from`도 끝 기준으로 쓸 수 있습니다(1.1.8). 이때 `until`은 그보다 뒤의 끝 기준 시각이거나 생략(클립 끝)입니다. 예: MCO 차지 공격은 `<Transition to="PowerLoop1" event="MCO_ChargedAttack" from="end-0.12"/>`. 클립에 `MCO_ChargedAttack` 주석이 있는 강공격만 끝 0.12초 전에 루프로 넘어가고, 주석이 없는 강공격은 그대로 끝납니다(구간 전에 온 이벤트는 선입력으로 기억). 구간이 동작의 끝나는 시점(`<Exit>`, 기본은 `blend`만큼 클립 끝 전)보다 늦어도, 이벤트나 키가 이미 왔고 조건이 맞으면 동작은 구간까지 재생된 뒤 넘어갑니다. 도중에 조건이 틀려지면 그때 끝납니다(1.2.6).
 
 ## 조건으로 고르기
 
@@ -177,7 +177,7 @@ G 키(패드 RB)를 누르면 구르기 HKX를 재생합니다.
 | `foot` | `option="left\|right"` | 마지막으로 땅에 닿은 발이 왼발·오른발일 때(이동 애니메이션의 `FootLeft`·`FootRight` 중 나중에 온 것, 속도와 상관없음). 멈출 때 발에 맞는 정지 동작: `<Start event="moveStop"><Check kind="actorType" option="player"/><Row to="StopLeft"><Check kind="foot" option="left"/></Row><False to="StopRight"/></Start>` |
 | `gameHour` | `compare` `value` | 게임 시각 비교 |
 | `heldTime` | `compare` `value` | 이 동작을 시작한 키를 누르고 있던 시간(초). 차지 종료 전환이 고를 때는 누른 순간부터 뗀 순간까지. 플레이어만(NPC는 판정 불가) |
-| `held` | `control` | 그 게임 동작(`rightAttack` 등, 전환의 `control`과 같은 이름)에 묶인 키를 지금 누르고 있는지(1.1.8). 플레이어가 바꾼 키·게임패드를 따라감. 플레이어가 아니면 거짓. 예: MCO 차지는 공격을 아직 누르고 있을 때만 루프로 `<Row to="PowerLoop1"><Check kind="held" control="rightAttack"/></Row>` |
+| `held` | `control` | 그 게임 동작(`rightAttack` 등, 전환의 `control`과 같은 이름)에 묶인 키를 지금 누르고 있는지(1.1.8). 플레이어가 바꾼 키·게임패드를 따라감. 플레이어가 아니면 거짓. 예: MCO 차지는 공격을 아직 누르고 있을 때만 루프로 `<Row to="PowerLoop1"><Check kind="held" control="rightAttack"/></Row>`. 다른 모드가 게임에 넘기지 않은 입력(For Honor Power Attack의 우클릭 등)도 누른 것으로 봅니다(1.2.6). |
 | `space` | `distance` `direction="selfForward\|selfBack\|selfLeft\|selfRight"` | 그 방향에 그만큼 빈 공간이 있을 때 |
 | `distance` | `compare` `value`; `measure="reach"`(1.1.0) | 상대(partner)와의 거리. `measure="reach"`면 무기 길이를 넘어선 거리(거리 − 이 액터의 공격 거리 − 상대의 반경)라 0은 상대가 무기 끝에 닿는 거리, 0보다 작으면 이미 닿는 거리입니다. 숫자 하나로 단검과 대검에 모두 맞습니다. 상대가 있는 시작·전환에서만(페어, 전투 대상 시작, `on="npc"` 전환, 전투 시작) |
 | `graphVariable` | `variable="이름"` `type="bool\|int\|float"` `compare` `value` | 그 액터의 그래프 변수 비교(1.1.0, bool은 0·1). 조건이 쓰는 변수는 런타임이 3인칭 캐릭터 그래프에 넣으므로 비헤이비어 패치가 없어도 HKX 주석(Payload Interpreter `@SGVI\|이름\|값` 등)이 값을 쓸 수 있습니다. 이미 있는 변수(그 비헤이비어 모드가 만든 것)는 그대로 씁니다. `compare="exists"`(값 없음)는 값 대신 그 변수가 그래프에 있는지 봅니다. 이 검사가 쓰는 변수는 그래프에 넣지 않으므로 비헤이비어 패치가 설치됐는지 알 수 있습니다(하위 비헤이비어의 변수도 찾습니다). 예: NBTP - MCO는 `<Check kind="graphVariable" variable="MCO_BlendLength" type="float" compare="exists" not="true"/>`로 MCO의 Nemesis 패치가 있으면 시작하지 않습니다. 같은 변수를 다른 파일이 값으로 비교하면 런타임이 넣으므로 늘 있음이 됩니다 |

@@ -38,6 +38,13 @@ GameControl Of(const RE::BSFixedString& userEvent) {
     return GameControl::kNone;
 }
 
+GameControl BoundTo(RE::INPUT_DEVICE device, std::uint32_t id) {
+    auto* map = RE::ControlMap::GetSingleton();
+    if (!map) return GameControl::kNone;
+    const std::string name(map->GetUserEventName(id, device));
+    return name.empty() ? GameControl::kNone : Of(RE::BSFixedString(name.c_str()));
+}
+
 Bound BoundKeys(GameControl control) {
     Bound bound;
     auto* map = RE::ControlMap::GetSingleton();

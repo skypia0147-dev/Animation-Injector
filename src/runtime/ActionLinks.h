@@ -53,6 +53,12 @@ void Update(float delta);
 // Charge (10-30). The runner of `action` reached its Exit point: an on="end" transition goes instead (true), else
 // false and the runner exits as usual. Main thread.
 bool ReachedEnd(RE::ActorHandle actor, int action);
+// The runner of `action` reached its Exit point (1.2.6): whether a transition whose window opens later, counted from
+// the clip's end (from="end-0.12"), has its event or press already and its checks hold. The action then plays on to
+// that window; once the checks stop holding, or its window opened and it did not go, it exits. Since the default Exit
+// point is the exit blend before the end (12-16, runtime/DefaultExits.h) such a window opened after the action had
+// left: a charge never went on to its loop. Main thread.
+bool HoldsExit(RE::ActorHandle actor, int action);
 // A loop's maxHold passed (an NPC's, or a player still holding): its key counts as released, so an on="release"
 // transition goes (true); false when it has none, and the runner exits. Main thread.
 bool ForceRelease(RE::ActorHandle actor, int action);

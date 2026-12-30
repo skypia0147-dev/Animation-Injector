@@ -257,6 +257,24 @@ int main() {
     Actions::startable = true;
     sink->Tick(1.0f);
     assert(GameInputReplay::sent.size() == 2 && Actions::runner.requests == 2);
+    // A press another mod keeps from the game comes with its event name blanked (1.2.6, For Honor Power Attack's right
+    // button): the control the button is bound to counts as held. A press the game names otherwise is not that control's,
+    // and a release is one whatever name it comes with (a menu's).
+    sink->Reset();
+    const HeldKeys::Key bound{HeldKeys::Source::kControl, static_cast<std::uint32_t>(GameControl::kSprint)};
+    RE::ButtonEvent right;
+    right.device.value = RE::INPUT_DEVICE::kMouse;
+    right.code = 1;
+    right.pressed = right.down = true;
+    send(right);
+    assert(HeldKeys::Get().Held(bound));
+    right.userEvent = "Cancel";
+    right.pressed = right.down = false;
+    send(right);
+    assert(!HeldKeys::Get().Held(bound));
+    right.pressed = right.down = true;
+    send(right);
+    assert(!HeldKeys::Get().Held(bound));
     std::cout << "InputSink menu, console, missing UI, held input, device disconnect, batch origin, reset, game "
                  "control, ready weapon and press kind checks passed\n";
 }

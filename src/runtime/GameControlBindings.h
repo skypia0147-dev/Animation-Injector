@@ -6,6 +6,8 @@
 namespace AnimationInjector::GameControls {
 // The control a button event stands for in gameplay (its user event), kNone when it is none of ours.
 GameControl Of(const RE::BSFixedString& userEvent);
+// The control a button is bound to in gameplay, whatever the event it came with says; kNone when it is none of ours.
+GameControl BoundTo(RE::INPUT_DEVICE device, std::uint32_t id);
 // The keys the player has bound to a control now: a keyboard scan code, a mouse button (+256) and a gamepad
 // button, each 0 when unbound.
 struct Bound {

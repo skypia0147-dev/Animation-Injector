@@ -91,6 +91,7 @@ bool HasPendingTransition(RE::ActorHandle);
 bool RequestHandoff(RE::ActorHandle, int, int);
 bool ReachedEnd(RE::ActorHandle, int);
 bool ForceRelease(RE::ActorHandle, int);
+bool HoldsExit(RE::ActorHandle, int);
 }
 struct HarnessSpec {
     std::string id;

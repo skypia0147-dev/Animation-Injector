@@ -784,7 +784,9 @@ void Update(float delta) {
                     // does, 11-30 user report: the turn's pose was gone before it showed): it starts blending out at
                     // its Exit time, the clip holding its last pose. The other parts are gone by then.
                     const float lead = spec.body == BodyPart::kLower ? 0.0f : l.blendOut;
-                    if (l.elapsed >= exitAt - lead) {
+                    // A transition that waits for a later window goes from it instead (ActionLinks::HoldsExit).
+                    if (l.elapsed >= exitAt - lead &&
+                        !(l.elapsed < duration && ActionLinks::HoldsExit(e.handle, l.action))) {
                         l.endAsked = true;
                         l.askedAt = l.elapsed;
                         if (!ActionLinks::ReachedEnd(e.handle, l.action)) BeginOut(e, l, "its end", actor);

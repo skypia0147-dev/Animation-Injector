@@ -286,6 +286,17 @@ struct ActionSpec {
     // A creature's own action (11-05): not a pair, played in that creature's graph with its clip relative to that
     // creature's actor folder.
     bool Part() const { return body != BodyPart::kWhole; }
+    // A transition whose window opens after the Exit point, counted from the clip's end (1.2.6: from="end-0.12" in an
+    // action that leaves 0.3 s before its end).
+    bool LateLink() const {
+        return !paired.enabled && exitTriggerBeforeEnd >= 0.0f &&
+               std::any_of(links.begin(), links.end(), [&](const ActionLinkSpec& l) {
+                   return l.openRelativeToEnd && l.openAt >= 0.0f && l.openAt < exitTriggerBeforeEnd;
+               });
+    }
+    // The Exit point the clip's own trigger fires at. None with a late transition: the runner, which knows whether
+    // that transition is to go, sends the exit itself (ActionRunner::Update), as it does for a replaced clip.
+    float ClipExitTrigger() const { return LateLink() ? -1.0f : exitTriggerBeforeEnd; }
     bool CreatureAction() const { return !paired.enabled && rig != PairedRig::Kind::kCharacter; }
 };
 

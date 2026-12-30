@@ -52,6 +52,8 @@ int main() {
 <Action id='ChainEnter' clip='a\ChainEnter.hkx'><Transition to='Next' on='end'/><Exit blend='0.2'/></Action>
 <Action id='ChainWritten' clip='a\ChainWritten.hkx'><Transition to='Next' on='end' blend='0.4'/><Exit at='end-0.1'/></Action>
 <Action id='Next' clip='a\Next.hkx' enter='0.25'><Exit blend='0.3'/></Action>
+<Action id='Charge' clip='a\Charge.hkx'><Transition to='Next' event='Charged' from='end-0.12'/><Exit blend='0.3'/></Action>
+<Action id='Early' clip='a\Early.hkx'><Transition to='Next' event='Charged' from='end-0.5'/><Exit blend='0.3'/></Action>
 <Action id='Upper' clip='a\Upper.hkx' body='upper'><Exit blend='0.4'/></Action>
 )");
         // An unwritten Exit at: the blend before the end.
@@ -67,6 +69,12 @@ int main() {
         Check(Near(l["Chain"].endLinkAt, 0.4f), "on=end goes its own blend before the end");
         Check(Near(l["ChainEnter"].endLinkAt, 0.25f), "on=end without a blend goes the destination's enter before");
         Check(Near(l["ChainWritten"].endLinkAt, 0.1f), "on=end with a written Exit at stays");
+        // A transition whose window opens after the Exit point (1.2.6): the point stays, but the clip fires no exit of
+        // its own there, the runner does, once it knows the transition is not to go.
+        Check(Near(l["Charge"].exitTriggerBeforeEnd, 0.3f) && l["Charge"].LateLink(), "a window at end-0.12 is late");
+        Check(l["Charge"].ClipExitTrigger() < 0.0f, "no exit trigger in a clip with a late transition");
+        Check(!l["Early"].LateLink() && Near(l["Early"].ClipExitTrigger(), 0.3f), "a window before the Exit is not");
+        Check(Near(l["Blend"].ClipExitTrigger(), 0.3f), "no transition: the clip fires its exit");
         // A part action ends by its own rule.
         Check(Near(l["Upper"].exitTriggerBeforeEnd, 0.05f), "a part action keeps its Exit point");
     } catch (const std::exception& e) {

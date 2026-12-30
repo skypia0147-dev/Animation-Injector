@@ -177,6 +177,12 @@ RE::BSEventNotifyControl InputSink::ProcessEvent(RE::InputEvent* const* a_event,
             const auto note = [&](HeldKeys::Key k) { down ? held.Press(k, _now) : held.Release(k, _now); };
             note(heldKey);
             if (control != GameControl::kNone) note(heldControl);
+            // The control the button is bound to (1.2.6). A press another mod keeps from the game comes with its event
+            // name blanked (For Honor Power Attack's right button), and a release in a menu with the menu's name: the
+            // button is down, or up, all the same.
+            if (!down || be->QUserEvent().empty())
+                if (const auto bound = GameControls::BoundTo(dev, id); bound != GameControl::kNone && bound != control)
+                    note({HeldKeys::Source::kControl, static_cast<std::uint32_t>(bound)});
         }
         auto& swallow = _swallowRelease[static_cast<int>(control)];
         // A new press starts clean. If the release of an earlier kept press never came (device unplugged, focus

@@ -485,6 +485,53 @@ int main() {
     ActionLinks::ObserveTime({1}, 0, 1.9f, 2);
     ActionLinks::Update(.01f);
     assert(runners[1][1].starts == 1);
+    // The action plays on past its Exit point only while such a transition is on its way (1.2.6): its event heard, its
+    // window still to come, its checks holding.
+    {
+        const auto charge = [&](bool event) {
+            Setup("", false);
+            specs[0].clips = {0};
+            specs[1].clips = {0};
+            specs[0].links[0].key = 0;
+            specs[0].links[0].event = "MCO_ChargedAttack";
+            specs[0].links[0].openAt = .12f;
+            specs[0].links[0].openRelativeToEnd = true;
+            ActionLinks::Begin({1}, 0, false, true);
+            ActionLinks::ObserveTime({1}, 0, .06f, .5f);
+            if (event) ActionLinks::ObserveEvent({1}, RE::BSFixedString("MCO_ChargedAttack"));
+            ActionLinks::Update(.01f);
+            ActionLinks::ObserveTime({1}, 0, .2f, .5f);  // its Exit point, 0.3 s before the end
+        };
+        charge(false);
+        assert(!ActionLinks::HoldsExit({1}, 0));  // a clip without the annotation leaves as ever
+        charge(true);
+        assert(ActionLinks::HoldsExit({1}, 0) && !ActionLinks::HoldsExit({1}, 1) && !ActionLinks::HoldsExit({2}, 0));
+        const auto seed = Actions::requestSeeds.back();
+        ActionLinks::ObserveTime({1}, 0, .39f, .5f);
+        assert(ActionLinks::HoldsExit({1}, 0));  // the window's time reached, its transition goes in Update
+        ActionLinks::Update(.01f);
+        assert(runners[1][1].starts == 1);
+        for (const auto s : Actions::requestSeeds) assert(s == seed);  // one roll, however often it was read
+        // The key let go on the way: the action leaves at once.
+        charge(true);
+        assert(ActionLinks::HoldsExit({1}, 0));
+        Actions::refusedFlows = {1};
+        assert(!ActionLinks::HoldsExit({1}, 0));
+        // The checks fail as the window opens: it does not hold the action any longer.
+        ActionLinks::ObserveTime({1}, 0, .39f, .5f);
+        ActionLinks::Update(.01f);
+        Actions::refusedFlows.clear();
+        assert(runners[1][1].starts == 0 && !ActionLinks::HoldsExit({1}, 0));
+        // A window counted from the start is none of this.
+        charge(true);
+        Setup("", false);
+        specs[0].links[0].event = "MCO_ChargedAttack";
+        specs[0].links[0].openAt = 1.0f;
+        ActionLinks::Begin({1}, 0, false, true);
+        ActionLinks::ObserveTime({1}, 0, .2f, .5f);
+        ActionLinks::ObserveEvent({1}, RE::BSFixedString("MCO_ChargedAttack"));
+        assert(!ActionLinks::HoldsExit({1}, 0));
+    }
     // Rapid G presses remain owned by stage 2 after stage 1 retires.
     Setup("", false);
     for (int i = 0; i < 3; ++i) {

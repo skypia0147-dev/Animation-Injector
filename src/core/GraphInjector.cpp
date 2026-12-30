@@ -1083,7 +1083,7 @@ void InjectCreatureAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     auto* exitEffect = SharedEffect(effects.exit, exitBlend, -1, true);
     if (!enterEffect || !exitEffect) return fail("native blend template unavailable");
     std::vector<TriggerDef> triggers;
-    if (spec.exitTriggerBeforeEnd >= 0) triggers.push_back({spec.exitTriggerBeforeEnd, exitEvent, true});
+    if (const float at = spec.ClipExitTrigger(); at >= 0) triggers.push_back({at, exitEvent, true});
     auto* exits = MakeTransitionArray(0);
     auto addExit = [&](int event, RE::hkReferencedObject* effect) {
         TransitionInfo transition{};
@@ -1996,7 +1996,7 @@ void InjectFullBodyAction(int action, RE::hkbBehaviorGraph* graph, RE::hkbStateM
     for (int i = 0; i < n; ++i) {
         const auto& c = spec.clips[i];
         std::vector<TriggerDef> triggers;
-        if (spec.exitTriggerBeforeEnd >= 0) triggers.push_back({spec.exitTriggerBeforeEnd, exitEvent, true});
+        if (const float at = spec.ClipExitTrigger(); at >= 0) triggers.push_back({at, exitEvent, true});
         auto* transitions = MakeTransitionArray(0);
         bool convert = true;
         auto* clipTriggers = ClipTriggers(std::move(triggers), graph, c, spec.id, convert);
@@ -2245,7 +2245,7 @@ void InjectAction(int a_actionIdx, const Target& tgt, RE::hkbBehaviorGraph* a_gr
     for (int i = 0; i < n; ++i) {
         const auto& c = spec.clips[i];
         std::vector<TriggerDef> trig;  // 시각이 음수인 슬롯은 HKX 주석이 이벤트를 쏜다 (트리거 생성 안 함)
-        if (spec.exitTriggerBeforeEnd >= 0.0f) trig.push_back({spec.exitTriggerBeforeEnd, res.exitId, true});
+        if (const float at = spec.ClipExitTrigger(); at >= 0.0f) trig.push_back({at, res.exitId, true});
         bool convert = true;
         auto* clipTriggers = ClipTriggers(std::move(trig), a_graph, c, spec.id, convert);
         auto* clip = MakeClip(c.clipName.c_str(), c.file.c_str(), bind[i], clipTriggers, tmpl, convert);
